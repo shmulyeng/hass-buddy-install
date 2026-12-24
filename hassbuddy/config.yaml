@@ -1,0 +1,25 @@
+name: HassBuddy
+version: "0.1.45"
+slug: hassbuddy
+url: https://github.com/shmulyeng/hass-buddy-install/tree/main/hassbuddy
+description: Room controls, guest screens and YidCal lighting schedules
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+homeassistant_api: true
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:home-heart
+ports:
+  4173/tcp: null
+options:
+  public_origin: ""
+  setup_code: ""
+  publish_schedules: false
+schema:
+  public_origin: str
+  setup_code: password
+  publish_schedules: bool

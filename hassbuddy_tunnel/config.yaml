@@ -1,0 +1,15 @@
+name: HassBuddy Tunnel
+version: "1.0.0"
+slug: hassbuddy_tunnel
+url: https://github.com/shmulyeng/hass-buddy-install/tree/main/hassbuddy_tunnel
+description: Cloudflare Tunnel connector for the private HassBuddy service
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+options:
+  token: ""
+schema:
+  token: password

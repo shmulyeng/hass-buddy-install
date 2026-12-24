@@ -1,0 +1,16 @@
+*
+!server.mjs
+!auth.mjs
+!ha.mjs
+!plans.mjs
+!calendar.mjs
+!screens.mjs
+!addon.mjs
+!public/
+!public/**
+
+!ovens.mjs
+!climate.mjs
+!scheduled-actions.mjs
+!kasa-plans.mjs
+!kasa-calendar.mjs
