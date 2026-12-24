@@ -496,6 +496,62 @@ legend {
   font-size: 14px;
   color: #4f2aa0;
 }
+.schedule-card > .schedule-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.schedule-summary::after {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.schedule-name {
+  font-size: 20px;
+  font-weight: 750;
+}
+.schedule-description {
+  color: #5c516f;
+  font-size: 14px;
+  font-weight: 500;
+}
+.schedule-facts {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding-top: 14px;
+  border-top: 1px solid #ece5f7;
+  overflow-wrap: anywhere;
+}
+.schedule-facts > div {
+  display: grid;
+  grid-template-columns: minmax(75px, 26%) 1fr;
+  gap: 8px;
+}
+.schedule-facts dt,
+.instance-list time {
+  color: #5c516f;
+  font-size: 14px;
+}
+.schedule-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+.schedule-instances {
+  background: #f6f1ff;
+  margin-bottom: 0;
+}
+.instance-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.instance-list li {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  padding: 8px 0;
+  border-top: 1px solid #e7ddf2;
+}
 #result {
   overflow-wrap: anywhere;
 }

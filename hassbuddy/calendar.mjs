@@ -34,7 +34,7 @@ function minutes(value) {
     Number(m[2])
   );
 }
-export function calendar(states, zone, now = new Date()) {
+export function calendar(states, zone, now = new Date(), extraLookup = {}) {
   const today = now.toLocaleDateString("sv-SE", { timeZone: zone });
   const attrs = (id) =>
     states.find((s) => s.entity_id === id)?.attributes || {};
@@ -45,7 +45,7 @@ export function calendar(states, zone, now = new Date()) {
       )
       .filter(Boolean),
   );
-  const lookup = attrs("sensor.yidcal_zmanim_lookup");
+  const lookup = { ...extraLookup, ...lookupTimes(states) };
   const sh = attrs("sensor.yidcal_upcoming_shabbos_zmanim");
   const yom = attrs("sensor.yidcal_upcoming_yomtov_zmanim");
   const start = yom.Block_Start_Date?.slice(-10);
@@ -54,7 +54,7 @@ export function calendar(states, zone, now = new Date()) {
       s.entity_id === "binary_sensor.yidcal_no_melucha_yomtov" &&
       ["on", "off"].includes(s.state),
   );
-  const days = Array.from({ length: 10 }, (_, i) => {
+  const days = Array.from({ length: 16 }, (_, i) => {
     const date = shift(today, i - 1),
       dow = new Date(date).getUTCDay();
     const times = {};
@@ -69,13 +69,8 @@ export function calendar(states, zone, now = new Date()) {
     if (shift(date, 1) === sh.Shabbos_Date?.slice(-10))
       add("candles", sh[labels.candles]);
     if (shift(date, 1) === start) add("candles", yom[labels.candles]);
-    for (let n = 1; n <= 10; n++) {
-      const suffix = n === 1 ? "" : "_" + n;
-      if (!lookup["Lookup_Date" + suffix]?.endsWith(date)) continue;
-      for (const [key, label] of Object.entries(labels))
-        add(key, lookup[label + suffix]);
-      add("havdalah", lookup["מוצאי יום טוב" + suffix]);
-    }
+    for (const [key, value] of Object.entries(lookup[date] || {}))
+      times[key] = value;
     for (const [key, sensor] of Object.entries({
       candles: "zman_erev",
       havdalah: "zman_motzi",
@@ -99,9 +94,33 @@ export function calendar(states, zone, now = new Date()) {
       erev = dow === 5 || yt.has(shift(date, 1));
     return { date, dow, erev, special, times };
   });
-  return { today, zone, ready, days };
+  const minute = minutes(now.toLocaleTimeString("sv-SE", { timeZone: zone }));
+  return { today, zone, ready, days, minute };
 }
-export function compile(rule, cal) {
+export function lookupTimes(states) {
+  const lookup =
+    states.find((s) => s.entity_id === "sensor.yidcal_zmanim_lookup")
+      ?.attributes || {};
+  return Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => {
+      const suffix = i ? "_" + (i + 1) : "";
+      const date = lookup["Lookup_Date" + suffix]?.slice(-10);
+      const times = Object.fromEntries(
+        Object.entries(labels)
+          .map(([key, label]) => [
+            key,
+            minutes(
+              (key === "havdalah" && lookup["מוצאי יום טוב" + suffix]) ||
+                lookup[label + suffix],
+            ),
+          ])
+          .filter(([, value]) => value !== null),
+      );
+      return [date, times];
+    }).filter(([date]) => /^\d{4}-\d\d-\d\d$/.test(date)),
+  );
+}
+export function compile(rule, cal, horizon = 7) {
   const blocks = [],
     missing = [];
   if (
@@ -110,7 +129,7 @@ export function compile(rule, cal) {
   )
     missing.push("YidCal unavailable");
   for (const [i, d] of cal.days.entries()) {
-    if (i > 7) break;
+    if (i > horizon) break;
     const flags = [
       String(d.dow),
       ...(d.erev ? ["erev"] : []),
@@ -159,6 +178,22 @@ export function compile(rule, cal) {
     if (to >= 0) blocks.push({ from, to });
   }
   return { blocks, missing };
+}
+export function upcomingActions(rule, cal) {
+  const { blocks, missing } = compile(rule, cal, 14);
+  const events = blocks
+    .flatMap(({ from, to }) => [
+      [from, "start"],
+      ...(rule.end && (rule.reverse || rule.force) ? [[to, "end"]] : []),
+    ])
+    .filter(([minute]) => minute >= cal.minute && minute < 14 * 1440)
+    .sort(([a], [b]) => a - b)
+    .map(([minute, edge]) => ({
+      date: shift(cal.today, Math.floor(minute / 1440)),
+      time: clock(minute % 1440),
+      edge,
+    }));
+  return { events, missing };
 }
 export function weekly(blocks, today) {
   const week = Object.fromEntries(weekdays.map((k) => [k, []]));

@@ -1,6 +1,6 @@
 import { climateCommand, climateInfo, holdDetails } from "./climate.mjs";
 import { discoverOvens, ovenInfo, ovenCommand } from "./ovens.mjs";
-import { list, edit, markOverride } from "./plans.mjs";
+import { list, edit, markOverride, scheduleInstances } from "./plans.mjs";
 import { access, session, report, log, setupNeeded } from "./auth.mjs";
 import {
   save,
@@ -550,6 +550,7 @@ function serve(ingress) {
         }
         const input = JSON.parse(body);
         if (path === "/plans" && user) {
+          if (input.op === "instances") return json(await scheduleInstances(input.id));
           const raw = await home();
           return json(
             await edit(

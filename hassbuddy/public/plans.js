@@ -173,6 +173,104 @@ function startLabel(rule) {
   }
   return rule.on ? "On" : "Off";
 }
+const repeatLabel = (values) => {
+  const selected = days.filter((_, i) => values.includes(String(i)));
+  const calendar = [
+    ...(values.includes("erev") ? ["Erev Shabbos & Yom Tov"] : []),
+    ...(values.includes("special") ? ["Shabbos & Yom Tov"] : []),
+  ];
+  return [selected.length === 7 ? "Daily" : selected.join(", "), ...calendar]
+    .filter(Boolean)
+    .join(" · ");
+};
+const pointTime = (point) =>
+  point.key === "fixed"
+    ? point.time
+    : point.offset
+      ? Math.abs(point.offset) +
+        " min " +
+        (point.offset < 0 ? "before " : "after ") +
+        types[point.key].toLowerCase()
+      : types[point.key];
+const pointLabel = (point) =>
+  [
+    point.date,
+    pointTime(point),
+    point.dayTypes
+      ?.map((type) =>
+        type === "holiday"
+          ? hebrewTypes.holiday + " (" + point.holiday + ")"
+          : hebrewTypes[type],
+      )
+      .join(", "),
+    point.weekdays && repeatLabel(point.weekdays),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+function endLabel(rule) {
+  if (!rule.reverse) return rule.force ? "Force window ends" : "Window ends";
+  if (rule.kind === "vacuum") return "Return to dock";
+  if (rule.kind === "cover") return rule.on ? "Close" : "Open";
+  if (rule.kind === "climate") return "Turn thermostat off";
+  return rule.on ? "Off" : "On";
+}
+function scheduleCard(rule, index, targets, areas, live) {
+  const start = startLabel(rule);
+  const mode =
+    rule.kasaMode === "hebrew"
+      ? "Kasa Jewish calendar"
+      : rule.kasaMode === "date"
+        ? "Kasa one-time date"
+        : kinds[rule.kind || "power"];
+  const repeat = rule.kasaMode ? "" : repeatLabel(rule.days);
+  const summary = [
+    !rule.enabled ? "Paused" : "",
+    start +
+      " at " +
+      pointTime(rule.start) +
+      (rule.end && rule.reverse
+        ? " → " + endLabel(rule) + " at " + pointTime(rule.end)
+        : ""),
+    repeat || mode,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const status = !rule.enabled
+    ? "Paused"
+    : !live
+      ? "Draft"
+      : rule.error || (rule.synced ? "Synced " + rule.synced : "Pending");
+  const facts = [
+    ["Schedule type", mode],
+    ["Devices", targets],
+    ["Rooms to clean", areas],
+    ["Repeat", repeat],
+    ["Exclude", repeatLabel(rule.exclude)],
+    ["Start", start + " · " + pointLabel(rule.start)],
+    [
+      "End",
+      rule.end &&
+        endLabel(rule) +
+          " · " +
+          pointLabel(rule.end) +
+          (rule.tomorrow ? " · Next day" : ""),
+    ],
+    ["Override", rule.force && "Force scheduled state during the window"],
+    ["Status", (rule.guest ? "Guest · " : "") + rule.creator + " · " + status],
+  ];
+  return `<details class="device schedule-card">
+    <summary class="disclosure schedule-summary"><span class="schedule-name">${esc(rule.name)}</span><span class="schedule-description">${esc(summary)}</span></summary>
+    <dl class="schedule-facts">${facts
+      .filter(([, value]) => value)
+      .map(
+        ([label, value]) =>
+          `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`,
+      )
+      .join("")}</dl>
+    <div class="tabs"><button class="with-icon" data-editplan="${index}">${editIcon}Edit</button><button data-remove="${index}">Delete</button></div>
+    <details class="schedule-instances" data-instances="${index}"><summary class="disclosure">Instances · Next 2 weeks</summary><div class="instance-list" aria-live="polite"></div></details>
+  </details>`;
+}
 function updateSelections(form) {
   for (const group of form.querySelectorAll(".targets details")) {
     const count = group.querySelectorAll("input:checked").length;
@@ -208,13 +306,72 @@ export async function plans(base, home, room, selected, navigate) {
   function list() {
     container.innerHTML = `<h1>Schedules</h1><div class="device">${live ? "Home Assistant sync enabled" : "Draft mode · Schedules are saved here but won’t run until Home Assistant publishing is enabled."}<small>${esc(cal.zone)} · Shared with family and guests</small></div>
  <button class="active" id="create">＋ New schedule</button>
- ${items.map((r, i) => `<section class="device"><small>${r.guest ? "Guest · " : ""}${esc(r.creator)} · ${!r.enabled ? "Paused" : !live ? "Draft" : r.error ? esc(r.error) : r.synced ? "Synced " + r.synced : "Pending"}</small><h2>${esc(r.name)}</h2><p>${r.force ? "🔒 Force " : ""}${esc(startLabel(r))} · ${r.targets.map((x) => esc(devices.find((d) => d.id === x)?.label || home.robots.find((d) => d.id === x)?.name || x)).join(", ")}</p>${r.kind === "vacuum" && r.on ? `<small>${r.areas.map((id) => esc(home.rooms.find((room) => room.id === id)?.name || id)).join(", ")}</small>` : ""}${preview(r, cal)}<div class="tabs"><button class="with-icon" data-editplan="${i}">${editIcon}Edit</button><button data-remove="${i}">Delete</button></div></section>`).join("")}
+ ${items
+   .map((r, i) =>
+     scheduleCard(
+       r,
+       i,
+       r.targets
+         .map(
+           (id) =>
+             devices.find((d) => d.id === id)?.label ||
+             home.robots.find((d) => d.id === id)?.name ||
+             id,
+         )
+         .join(", "),
+       r.kind === "vacuum" && r.on
+         ? r.areas
+             .map((id) => home.rooms.find((room) => room.id === id)?.name || id)
+             .join(", ")
+         : "",
+       live,
+     ),
+   )
+   .join("")}
  ${items.some((x) => x.guest) ? '<button id="bulk">Delete all guest schedules</button>' : ""}`;
     container.querySelector("#create").onclick = () => navigate("new");
     for (const b of container.querySelectorAll("[data-editplan]"))
       b.onclick = () => navigate(items[b.dataset.editplan].id);
     for (const b of container.querySelectorAll("[data-remove]"))
       b.onclick = () => remove(items[b.dataset.remove]);
+    for (const panel of container.querySelectorAll("[data-instances]")) {
+      panel.ontoggle = async () => {
+        if (!panel.open || panel.dataset.loaded) return;
+        const rule = items[panel.dataset.instances];
+        const list = panel.querySelector(".instance-list");
+        panel.dataset.loaded = "true";
+        list.textContent = "Loading instances…";
+        try {
+          const { events, missing } = await post(endpoint, {
+            op: "instances",
+            id: rule.id,
+          });
+          list.innerHTML =
+            missing.map((message) => `<p>${esc(message)}</p>`).join("") +
+            (events.length
+              ? `<ul>${events
+                  .map((event) => {
+                    const label =
+                      event.edge === "start"
+                        ? startLabel(rule)
+                        : event.edge === "end"
+                          ? endLabel(rule)
+                          : event.turn_on
+                            ? "On"
+                            : "Off";
+                    return `<li><time datetime="${esc(event.date)}T${esc(event.time)}">${esc(event.date)} · ${esc(event.time)}</time><span>${esc(label)}${event.day_type ? " · " + esc(event.day_type) : ""}</span></li>`;
+                  })
+                  .join("")}</ul>`
+              : missing.length
+                ? ""
+                : "<p>No upcoming instances.</p>");
+        } catch {
+          delete panel.dataset.loaded;
+          list.textContent =
+            "Could not load instances. Close and reopen to try again.";
+        }
+      };
+    }
     const bulk = container.querySelector("#bulk");
     if (bulk) bulk.onclick = () => remove();
   }

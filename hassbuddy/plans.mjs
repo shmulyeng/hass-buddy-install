@@ -7,6 +7,8 @@ import {
   shift,
   clock,
   labels,
+  lookupTimes,
+  upcomingActions,
 } from "./calendar.mjs";
 import { scheduledActions, verifyAction } from "./scheduled-actions.mjs";
 import { discoverKasa, kasaCall, prepareKasa } from "./kasa-plans.mjs";
@@ -98,6 +100,8 @@ function validate(p) {
     throw Error();
 }
 let cache;
+let lookupQueue = Promise.resolve();
+let forecast;
 async function dates(fresh = false) {
   if (!fresh && cache && Date.now() - cache.time < 60000) return cache.cal;
   const [config, states] = await query("get_config", "get_states");
@@ -105,15 +109,76 @@ async function dates(fresh = false) {
   cache = { time: Date.now(), cal };
   return cal;
 }
+function queueLookup(read) {
+  const next = lookupQueue.then(read);
+  lookupQueue = next.catch(() => {});
+  return next;
+}
+async function lookupDays(days) {
+  const service_data = Object.fromEntries(
+    days.map((day, i) => [i ? "date_" + (i + 1) : "date", day.date]),
+  );
+  await query({
+    type: "call_service",
+    domain: "yidcal",
+    service: "check_zmanim",
+    service_data,
+  });
+  const [states] = await query("get_states");
+  return states;
+}
+export async function scheduleInstances(id) {
+  const rule = rows().find((item) => item.id === id && !item.deleted);
+  if (!rule) return { events: [], missing: ["Schedule not found"] };
+  if (!rule.enabled) return { events: [], missing: ["Schedule is paused"] };
+  const cal = await dates();
+  if (rule.kasaMode) {
+    let upcoming;
+    if (rule.kasaMode === "hebrew") {
+      try {
+        upcoming = await kasaCall(query, "calendar_preview", { days: 14 });
+      } catch {
+        return { events: [], missing: ["Kasa calendar times are unavailable"] };
+      }
+    }
+    const events = displayKasaEvents(rule, upcoming?.events).filter(
+      ({ date, time }) =>
+        date < shift(cal.today, 14) &&
+        date + time >= cal.today + clock(cal.minute),
+    );
+    const markers = ["s", "e"].map((edge) => "HB" + rule.id + edge);
+    const missing = (upcoming?.errors || []).filter((error) =>
+      markers.some((marker) => error.includes(marker)),
+    );
+    return { events, missing };
+  }
+  const relative = [rule.start, rule.end].some(
+    (point) => point && point.key !== "fixed",
+  );
+  if (!relative || !cal.ready || process.env.HB_TEST === "1")
+    return upcomingActions(rule, cal);
+  if (forecast?.today !== cal.today || Date.now() - forecast.time > 300000) {
+    const value = queueLookup(async () => {
+      // Leave YidCal's lookup sensor populated with the dates the publisher uses.
+      const later = await lookupDays(cal.days.slice(10)).catch(() => []);
+      const earlier = await lookupDays(cal.days.slice(0, 10));
+      return calendar(earlier, cal.zone, new Date(), lookupTimes(later));
+    });
+    forecast = { today: cal.today, time: Date.now(), value };
+  }
+  try {
+    return upcomingActions(rule, {
+      ...(await forecast.value),
+      minute: cal.minute,
+    });
+  } catch {
+    forecast = undefined;
+    return upcomingActions(rule, cal);
+  }
+}
 export async function list() {
   const plans = rows().filter((r) => !r.deleted);
-  const [cal, kasa, upcoming] = await Promise.all([
-    dates(),
-    kasaOptions(query),
-    plans.some((r) => r.kasaMode === "hebrew")
-      ? kasaCall(query, "calendar_preview", { days: 14 }).catch(() => null)
-      : null,
-  ]);
+  const [cal, kasa] = await Promise.all([dates(), kasaOptions(query)]);
   return {
     cal,
     kasa,
@@ -122,7 +187,7 @@ export async function list() {
       ...r,
       ...(r.kasaMode
         ? {
-            events: displayKasaEvents(r, upcoming?.events),
+            events: displayKasaEvents(r),
             blocks: [],
             missing: [],
           }
@@ -148,9 +213,9 @@ export function conflicts(rule, others, cal) {
     .map((o) => o.name);
 }
 export async function edit(body, user, screen, home) {
-  const cal = await dates();
   const all = rows().filter((r) => !r.deleted);
   const old = all.find((r) => r.id === body.id);
+  const cal = await dates();
   if (body.op === "delete" || body.op === "guests") {
     const remove = all.filter((r) =>
       body.op === "guests" ? r.guest : r === old,
@@ -496,17 +561,11 @@ export async function sync() {
           [r.start, r.end].some((t) => t && t.key !== "fixed"),
       )
     ) {
-      const service_data = Object.fromEntries(
-        cal.days.map((d, i) => [i ? "date_" + (i + 1) : "date", d.date]),
-      );
       try {
-        await query({
-          type: "call_service",
-          domain: "yidcal",
-          service: "check_zmanim",
-          service_data,
+        cal = await queueLookup(async () => {
+          await lookupDays(cal.days.slice(0, 10));
+          return dates(true);
         });
-        cal = await dates(true);
       } catch {
         log(
           "Schedule sync",
