@@ -36,6 +36,7 @@ const kasaReferences = [
   "sunset",
   "chatzos",
 ];
+const standardReferences = ["fixed", "sunrise", "sunset"];
 const checked = (v) => (v ? "checked" : "");
 const choice = (key, v, label, selected) =>
   `<label><input type="checkbox" name="${key}" value="${esc(v)}" ${checked(selected)}>${esc(label)}</label>`;
@@ -251,26 +252,37 @@ export async function plans(base, home, room, selected, navigate) {
     },
   ) {
     const kasaDevices = new Set(kasa?.devices || []);
-    const kasaTypes = [
-      ["", "Weekly / Home Assistant"],
-      ["date", "Kasa one-time date"],
-      ...(kasa?.hebrew || p.kasaMode === "hebrew"
+    const visibleKasa = devices.some(
+      (d) => kasaDevices.has(d.id) && /^(light|switch)\./.test(d.id),
+    );
+    const usesYidcal =
+      p.exclude.length > 0 ||
+      p.days.some((day) => day === "erev" || day === "special") ||
+      [p.start, p.end].some(
+        (point) => point && !standardReferences.includes(point.key),
+      );
+    const scheduleTypes = [
+      ["", "Standard"],
+      ["yidcal", "Hebrew calendar (Home Assistant)"],
+      ...(visibleKasa || p.kasaMode ? [["date", "Kasa one-time date"]] : []),
+      ...((visibleKasa && kasa?.hebrew) || p.kasaMode === "hebrew"
         ? [["hebrew", "Kasa Jewish calendar"]]
         : []),
     ];
     container.innerHTML = `<h1>${p.id ? "Edit" : "New"} schedule</h1><form class="plan">
  <label>Name<input name="title" required maxlength="80" placeholder="Evening lights" value="${esc(p.name)}"></label>
  <label>Device type<select name="kind">${options(Object.entries(kinds), p.kind || "power")}</select></label>
- <label id="kasa-type" hidden>Schedule type<select name="kasaMode">${options(kasaTypes, p.kasaMode || "")}</select></label>
+ <label>Schedule type<select name="scheduleType">${options(scheduleTypes, p.kasaMode || (usesYidcal ? "yidcal" : ""))}</select></label>
  <div id="schedule-action"></div>
  <fieldset id="weekly-repeat"><legend>Repeat</legend>
  <div class="tabs"><button type="button" data-days="0123456">Daily</button><button type="button" data-days="01234">Weekdays</button><button type="button" data-days="56">Weekend</button><button type="button" data-days="">Clear</button></div>
  <div class="days">${days.map((d, i) => choice("day", i, d, p.days.includes(String(i)))).join("")}</div>
+ <fieldset id="yidcal-days" hidden disabled><legend>Hebrew days</legend>
  ${choice("day", "erev", "Erev Shabbos & Yom Tov", p.days.includes("erev"))}
  ${choice("day", "special", "Shabbos & Yom Tov", p.days.includes("special"))}
  <small>Any selected day matches. Exclusions take priority.</small>
  ${choice("exclude", "erev", "Exclude Erev Shabbos & Yom Tov", p.exclude.includes("erev"))}
- ${choice("exclude", "special", "Exclude Shabbos & Yom Tov", p.exclude.includes("special"))}</fieldset>
+ ${choice("exclude", "special", "Exclude Shabbos & Yom Tov", p.exclude.includes("special"))}</fieldset></fieldset>
  <label>Timing<select name="timing">${options(
    [
      ["window", "Start and end times"],
@@ -288,8 +300,9 @@ export async function plans(base, home, room, selected, navigate) {
     const form = container.querySelector("form"),
       result = form.querySelector("#result");
     const kind = () => form.elements.kind.value;
+    const scheduleType = form.elements.scheduleType;
     const kasaMode = () =>
-      kind() === "power" ? form.elements.kasaMode.value : "";
+      ["date", "hebrew"].includes(scheduleType.value) ? scheduleType.value : "";
     const selectedKind = p.kind || "power";
     const action = form.querySelector("#schedule-action");
     function renderAction(selected, power) {
@@ -409,14 +422,13 @@ export async function plans(base, home, room, selected, navigate) {
     const adjust = () => {
       const native = kasaMode();
       const hebrew = native === "hebrew";
-      form.querySelector("#kasa-type").hidden =
-        kind() !== "power" ||
-        !(
-          native ||
-          devices.some(
-            (d) => kasaDevices.has(d.id) && /^(light|switch)\./.test(d.id),
-          )
-        );
+      const yidcal = scheduleType.value === "yidcal";
+      for (const option of scheduleType.options) {
+        const kasaOption = ["date", "hebrew"].includes(option.value);
+        option.disabled = option.hidden = kasaOption && kind() !== "power";
+      }
+      const yidcalDays = form.querySelector("#yidcal-days");
+      yidcalDays.disabled = yidcalDays.hidden = !yidcal;
       form.querySelector("#weekly-repeat").hidden = !!native;
       const hasTwoActions = form.elements.timing.value === "window";
       form.elements.timing.options[0].textContent = native
@@ -427,8 +439,10 @@ export async function plans(base, home, room, selected, navigate) {
         : "At one time";
       for (const k of ["start", "end"]) {
         const reference = form.elements[k];
+        const references = hebrew ? kasaReferences : standardReferences;
         for (const option of reference.options)
-          option.hidden = hebrew && !kasaReferences.includes(option.value);
+          option.disabled = option.hidden =
+            !yidcal && !references.includes(option.value);
         if (native === "date" || reference.selectedOptions[0].hidden)
           reference.value = "fixed";
         reference.hidden = native === "date";
@@ -498,11 +512,11 @@ export async function plans(base, home, room, selected, navigate) {
       if (name === "kind") {
         if (kind() !== "power") {
           form.elements.timing.value = "point";
-          form.elements.kasaMode.value = "";
+          if (kasaMode()) scheduleType.value = "";
         }
         renderAction();
       }
-      if (name === "kasaMode") {
+      if (name === "scheduleType" && kind() === "power") {
         const selection = new FormData(form);
         renderAction(
           selection

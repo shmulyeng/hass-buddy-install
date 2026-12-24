@@ -17,6 +17,6 @@
 ## Schedules and optional integrations
 
 - Enable `publish_schedules` in the Home Assistant app configuration and restart HassBuddy when you are ready to run schedules.
-- YidCal provides Hebrew calendar dates and zmanim. [Kasa Native Schedules](https://github.com/shmulyeng/kasa-native-schedules) can publish compatible schedules on Kasa devices.
+- **Standard** schedules repeat by weekday. Choose **Hebrew calendar (Home Assistant)** for YidCal dates and zmanim, or **Kasa Jewish calendar** for compatible Kasa devices. [Kasa Native Schedules](https://github.com/shmulyeng/kasa-native-schedules)
 - The Roborock shortcuts currently look for `vacuum.cutie` and its Home Assistant area mappings.
 - Include HassBuddy in Home Assistant backups to preserve application data, including settings, accounts, schedules, and invitation links.
