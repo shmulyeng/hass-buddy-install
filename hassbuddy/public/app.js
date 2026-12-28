@@ -263,7 +263,7 @@ async function control(body) {
     await new Promise((resolve) => setTimeout(resolve, 900));
     await refresh(true);
     if (
-      ["run", "targets", "hold", "mode", "cover", "lock", "press", "select"].includes(body.action)
+      ["run", "targets", "hold", "mode", "climate-power", "cover", "lock", "press", "select"].includes(body.action)
     )
       status.textContent = "✓ Sent";
     return true;
@@ -609,12 +609,28 @@ function clean() {
 const routes = {
   home: "home",
   room: "room",
+  thermostat: "thermostat",
   settings: "devices",
   plans: "schedules",
   clean: "clean",
   account: "account",
 };
-let planId, planRoom, planDevice, loadedScreen, configurationRoom;
+let planId, planRoom, planDevice, thermostatId, loadedScreen, configurationRoom;
+function selectedThermostat() {
+  for (const room of data.rooms) {
+    const device = roomClimates(room).find((item) => item.id === thermostatId);
+    if (device) return { device, room };
+  }
+}
+function thermostatSettings() {
+  const selected = selectedThermostat();
+  if (!selected) return "<h1>Thermostat settings</h1><p>Thermostat unavailable.</p>";
+  const { device, room } = selected;
+  const off = device.state === "off";
+  const canPower = off ? device.canTurnOn : device.canTurnOff && !["unknown", "unavailable"].includes(device.state);
+  return `<h1>${esc(room.name)}</h1>${climate(device, name(device))}
+    ${canPower ? `<button type="button" data-thermostat-power>Turn ${off ? "on" : "off"}</button>` : ""}`;
+}
 const onlyGuestRoom = () =>
   guest && loadedScreen === screen && data.rooms.length === 1
     ? data.rooms[0]
@@ -632,6 +648,7 @@ function writeRoute(replace = false) {
   if (page === "plans" && planId) params.set("edit", planId);
   if (page === "plans" && planRoom) params.set("room", planRoom);
   if (page === "plans" && planDevice) params.set("device", planDevice);
+  if (page === "thermostat" && thermostatId) params.set("device", thermostatId);
   const hash = "#/" + routes[page] + (params.size ? "?" + params : "");
   const directRoom = page === "room" && onlyGuestRoom();
   if (page === "room" && !directRoom) {
@@ -666,7 +683,8 @@ function highlightTab() {
     button.classList.toggle("active", tab === (page === "room" ? "home" : page));
   }
   nav.hidden =
-    guest && !nav.querySelector('button:not([hidden]):not([data-page="home"])');
+    page === "thermostat" ||
+    (guest && !nav.querySelector('button:not([hidden]):not([data-page="home"])'));
 }
 async function navigate(
   next,
@@ -689,6 +707,7 @@ async function navigate(
   planId = edit;
   planRoom = page === "plans" && !device ? roomId : undefined;
   planDevice = page === "plans" ? device : undefined;
+  thermostatId = page === "thermostat" ? device : undefined;
   writeRoute(replace);
   highlightTab();
   window.scrollTo(0, 0);
@@ -750,6 +769,10 @@ function render() {
   }
   writeRoute(true);
   highlightTab();
+  if (page === "thermostat") {
+    main.innerHTML = thermostatSettings();
+    return;
+  }
   main.innerHTML =
     page === "home"
       ? home()
@@ -1268,6 +1291,16 @@ document.onclick = async (e) => {
       )
       .catch(() => alert("Could not hide devices"));
     return refresh(true);
+  }
+  if (b.hasAttribute("data-thermostat-power")) {
+    const selected = selectedThermostat();
+    if (!selected) return;
+    const { device } = selected;
+    return control({
+      action: "climate-power",
+      id: device.id,
+      value: { on: device.state === "off", previous: device.state },
+    });
   }
   if (d.thermo) {
     const id = b.closest("[data-climate]").dataset.climate;
