@@ -14,9 +14,12 @@
 3. Test the HTTPS address from a browser. If you create the first administrator with HTTPS configured, enter the setup code when prompted.
 4. In HassBuddy, open **Account → Download Android APK**. The installer is also available at your HTTPS address with `/HassBuddy.apk` appended. On first launch, enter your HassBuddy address or paste a guest invitation link. Android remembers the server once connected.
 
+After signing in on Android, long-press an empty spot on your home screen and open **Widgets → HassBuddy → Device or group**. Choose a light, switch, fan, or room or floor lighting group, then tap **Save widget**. Tap **Toggle** to switch the control, or tap its name to refresh its state. A lighting group shows **On** when any member is on. Toggling it switches all available members off if any are on, and on if all are off.
+
 ## Schedules and optional integrations
 
 - Enable `publish_schedules` in the Home Assistant app configuration and restart HassBuddy when you are ready to run schedules.
 - **Standard** schedules repeat by weekday. Choose **Hebrew calendar (Home Assistant)** for YidCal dates and zmanim, or **Kasa Jewish calendar** for compatible Kasa devices. [Kasa Native Schedules](https://github.com/shmulyeng/kasa-native-schedules)
+- For a multi-event lighting schedule, select **Add event** in the schedule editor. Home Assistant can run weekly and dated templates independently of HassBuddy. On Home Assistant OS, HassBuddy also installs a calendar helper when schedule publishing is enabled. If Home Assistant just added the Shell Command integration, restart Home Assistant Core once to load it.
 - The Roborock shortcuts currently look for `vacuum.cutie` and its Home Assistant area mappings.
 - Include HassBuddy in Home Assistant backups to preserve application data, including settings, accounts, schedules, and invitation links.

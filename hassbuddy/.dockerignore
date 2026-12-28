@@ -10,7 +10,12 @@
 !public/**
 
 !ovens.mjs
+!vacuum.mjs
 !climate.mjs
 !scheduled-actions.mjs
 !kasa-plans.mjs
 !kasa-calendar.mjs
+
+!hebrew_calendar.py
+!install_calendar.py
+!template-engine.mjs

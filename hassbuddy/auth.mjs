@@ -70,15 +70,25 @@ if (
 db.exec(
   "CREATE INDEX IF NOT EXISTS invitations_share_hash ON invitations(share_hash)",
 );
+if (!db.prepare("PRAGMA table_info(invitations)").all().some(
+  (column) => column.name === "first_use_duration",
+)) {
+  db.exec("ALTER TABLE invitations ADD COLUMN first_use_duration INTEGER");
+}
 const all = (q) => db.prepare(q).all();
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 const token = () => randomBytes(32).toString("hex");
 const day = 86400000;
+const invitationUnits = new Map([
+  ["minutes", 60000],
+  ["days", day],
+  ["weeks", 7 * day],
+]);
 const failures = [];
 let inviteLinkKey;
 function shareInvitation(id) {
   const invite = one(
-    "SELECT hash FROM invitations WHERE id=? AND expires>?",
+    "SELECT hash FROM invitations WHERE id=? AND (expires IS NULL OR expires>?)",
     id,
     Date.now(),
   );
@@ -119,7 +129,7 @@ export function session(req) {
   if (!owner) return null;
   if (owner.role === "guest") {
     const link = one(
-      "SELECT profile FROM invitations WHERE id=? AND expires>?",
+      "SELECT profile FROM invitations WHERE id=? AND (expires IS NULL OR expires>?)",
       owner.invite,
       Date.now(),
     );
@@ -305,14 +315,22 @@ export function access(user, path, body, res) {
   if (path === "/join") {
     const digest = hash(body.code);
     const link = one(
-      "SELECT * FROM invitations WHERE (hash=? OR share_hash=?) AND expires>?",
+      "SELECT * FROM invitations WHERE (hash=? OR share_hash=?) AND (expires IS NULL OR expires>?)",
       digest,
       digest,
       Date.now(),
     );
     if (!link) throw Error();
     who = link.name;
-    expires = link.expires;
+    if (link.expires === null && link.first_use_duration !== null) {
+      run(
+        "UPDATE invitations SET expires=? WHERE id=? AND expires IS NULL",
+        Date.now() + link.first_use_duration,
+        link.id,
+      );
+      link.expires = one("SELECT expires FROM invitations WHERE id=?", link.id).expires;
+    }
+    expires = link.expires ?? expires;
     role = "guest";
     invite = link.id;
   } else if (path === "/login") {
@@ -468,20 +486,33 @@ export function access(user, path, body, res) {
     if (path === "/invite") {
       const code = token();
       const profile = guestProfile(body.profile ?? "guest");
+      const now = Date.now();
+      const startOnUse = body.firstUse !== undefined;
+      let firstUseDuration = null;
+      if (startOnUse) {
+        const amount = body.firstUse?.amount;
+        firstUseDuration = amount * invitationUnits.get(body.firstUse?.unit);
+        if (
+          !Number.isSafeInteger(amount) || amount < 1 ||
+          !Number.isSafeInteger(firstUseDuration) ||
+          now + firstUseDuration > 8.64e15
+        ) throw Error();
+      }
       if (
         !profile ||
-        ![1, 7, 30].includes(body.days) ||
+        (!startOnUse && ![1, 7, 30, null].includes(body.days)) ||
         typeof name !== "string" ||
         !name.trim() ||
         name.length > 60
       )
         throw Error();
       const inviteRecord = run(
-        "INSERT INTO invitations(name,hash,expires,profile) VALUES(?,?,?,?)",
+        "INSERT INTO invitations(name,hash,expires,profile,first_use_duration) VALUES(?,?,?,?,?)",
         name,
         hash(code),
-        Date.now() + day * body.days,
+        startOnUse || body.days === null ? null : now + day * body.days,
         profile.id,
+        firstUseDuration,
       );
       log(
         user,
@@ -548,7 +579,7 @@ export function report() {
       "SELECT * FROM history WHERE id IN (SELECT id FROM history WHERE category='activity' ORDER BY id DESC LIMIT 100) OR id IN (SELECT id FROM history WHERE category='admin' ORDER BY id DESC LIMIT 100) ORDER BY id DESC",
     ),
     invites: all(
-      "SELECT id,name,expires,profile FROM invitations ORDER BY id DESC",
+      "SELECT id,name,expires,profile,first_use_duration AS firstUseDuration FROM invitations ORDER BY id DESC",
     ),
     guestProfiles: guestProfiles(),
     sessions: all("SELECT id,name,role,expires FROM sessions ORDER BY id DESC"),

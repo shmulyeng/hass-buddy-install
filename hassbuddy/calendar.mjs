@@ -17,7 +17,7 @@ export const labels = {
   plag: "פלג המנחה גר״א",
   night: "צאת הכוכבים",
 };
-const holidays =
+export const holidays =
   "rosh_hashana_1 rosh_hashana_2 yom_kippur sukkos_1 sukkos_2 shemini_atzeres simchas_torah pesach_1 pesach_2 shviei_shel_pesach achron_shel_pesach shavuos_1 shavuos_2".split(
     " ",
   );
@@ -130,10 +130,12 @@ export function compile(rule, cal, horizon = 7) {
     missing.push("YidCal unavailable");
   for (const [i, d] of cal.days.entries()) {
     if (i > horizon) break;
+    const matchDay = cal.days[i - (rule.dayOffset ?? Number(!!rule.followingDay))];
+    if (!matchDay) continue;
     const flags = [
-      String(d.dow),
-      ...(d.erev ? ["erev"] : []),
-      ...(d.special ? ["special"] : []),
+      String(matchDay.dow),
+      ...(matchDay.erev ? ["erev"] : []),
+      ...(matchDay.special ? ["special"] : []),
     ];
     if (
       !flags.some((x) => rule.days.includes(x)) ||

@@ -159,6 +159,7 @@ function guestDialog(title, fields, submitLabel, onSubmit) {
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
 }
 function createProfileDialog(profiles) {
   const sources = profiles
@@ -179,16 +180,36 @@ function createProfileDialog(profiles) {
     },
   );
 }
+function invitationStatus(invite) {
+  if (invite.expires !== null) {
+    return invite.expires > Date.now() ? "Expires " + until(invite.expires) : "Expired";
+  }
+  if (!invite.firstUseDuration) return "Never expires";
+  for (const [unit, milliseconds] of [
+    ["week", 604800000],
+    ["day", 86400000],
+    ["minute", 60000],
+  ]) {
+    if (invite.firstUseDuration % milliseconds === 0) {
+      const amount = invite.firstUseDuration / milliseconds;
+      return `Expires ${amount} ${unit}${amount === 1 ? "" : "s"} after first use`;
+    }
+  }
+  return "Expires after first use";
+}
 function createInvitationDialog(profile, shareOrigin, onCreate) {
-  guestDialog(
+  const dialog = guestDialog(
     `Add invitation · ${profile.name}`,
     `<label>Guest name<input name="name" required maxlength="60"></label>
-    <label>Expires after<select name="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>`,
+    <label>Expires after<select name="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="never">Never expires</option><option value="first">After first use</option></select></label>
+    <div data-first-use hidden><label>Duration<input type="number" name="amount" min="1" step="1" required disabled></label><label>Unit<select name="unit" disabled><option value="minutes">Minutes</option><option value="days">Days</option><option value="weeks">Weeks</option></select></label></div>`,
     "Create invitation",
     async (fields, dialog) => {
       const { code } = await post("/invite", {
         name: fields.name,
-        days: Number(fields.days),
+        ...(fields.days === "first"
+          ? { firstUse: { amount: Number(fields.amount), unit: fields.unit } }
+          : { days: fields.days === "never" ? null : Number(fields.days) }),
         profile: profile.id,
       });
       if (!dialog.open) return onCreate();
@@ -196,6 +217,13 @@ function createInvitationDialog(profile, shareOrigin, onCreate) {
       showInvitationLink(dialog, shareOrigin + "/#" + code, "Invitation ready");
     },
   );
+  const form = dialog.querySelector("form");
+  const duration = form.querySelector("[data-first-use]");
+  form.elements.days.addEventListener("change", () => {
+    duration.hidden = form.elements.days.value !== "first";
+    form.elements.amount.disabled = duration.hidden;
+    form.elements.unit.disabled = duration.hidden;
+  });
 }
 function showInvitationLink(dialog, link, title) {
   dialog.setAttribute("aria-labelledby", "guest-dialog-title");
@@ -318,7 +346,7 @@ export async function account(user) {
        .filter((invite) => invite.profile === profile.id)
        .map(
          (invite) =>
-           `<div class="line guest-invite"><div>${esc(invite.name)}<small>${invite.expires > Date.now() ? "Expires " + until(invite.expires) : "Expired"}</small></div><div class="invite-actions">${a.shareOrigin && invite.expires > Date.now() ? `<button class="account-icon" data-copy-invite="${invite.id}" aria-label="Copy invitation link for ${esc(invite.name)}" title="Copy link">${icon("copy")}</button>` : ""}<button class="account-icon icon-danger" data-revoke="${invite.id}" aria-label="Revoke invitation for ${esc(invite.name)}" title="Revoke invitation">${icon("trash")}</button></div></div>`,
+           `<div class="line guest-invite"><div>${esc(invite.name)}<small>${esc(invitationStatus(invite))}</small></div><div class="invite-actions">${a.shareOrigin && (invite.expires === null || invite.expires > Date.now()) ? `<button class="account-icon" data-copy-invite="${invite.id}" aria-label="Copy invitation link for ${esc(invite.name)}" title="Copy link">${icon("copy")}</button>` : ""}<button class="account-icon icon-danger" data-revoke="${invite.id}" aria-label="Revoke invitation for ${esc(invite.name)}" title="Revoke invitation">${icon("trash")}</button></div></div>`,
        )
        .join("") || "<p>No invitations for this profile.</p>"
    }

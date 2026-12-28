@@ -120,6 +120,17 @@ export function createGuestProfile(name, copyFrom) {
 db.exec(
   "CREATE TABLE IF NOT EXISTS preferences(screen TEXT, entity TEXT, value TEXT, PRIMARY KEY(screen,entity))",
 );
+// Older Family copies stored the default as if it were a profile override.
+if (db.prepare("PRAGMA user_version").get().user_version === 0) {
+  db.exec(`BEGIN;
+    UPDATE preferences AS profile SET value=json_remove(value,'$.name')
+    WHERE screen!='family' AND json_extract(value,'$.name') = (
+      SELECT json_extract(f.value,'$.name') FROM preferences AS f
+      WHERE f.screen='family' AND f.entity=profile.entity
+    );
+    PRAGMA user_version=1;
+    COMMIT;`);
+}
 db.exec(
   "CREATE TABLE IF NOT EXISTS layout_hidden(screen TEXT, kind TEXT, id TEXT, PRIMARY KEY(screen,kind,id))",
 );
@@ -272,7 +283,24 @@ export function allowed(screen, prefs, id) {
     (screen !== "family" || /^(scene|script|sensor|binary_sensor)\./.test(id))
   );
 }
+export function deviceDefaults(data, screen) {
+  if (screen === "family") return data;
+  const family = preferences("family");
+  const inherit = (device) => {
+    const name = family[device.id]?.name;
+    return name ? { ...device, name } : device;
+  };
+  return {
+    ...data,
+    robots: data.robots.map(inherit),
+    rooms: data.rooms.map((room) => ({
+      ...room,
+      devices: room.devices.map(inherit),
+    })),
+  };
+}
 export function project(data, screen, prefs) {
+  data = deviceDefaults(data, screen);
   const show = (d) => allowed(screen, prefs, d.id);
   const usable = (d) => !["unknown", "unavailable"].includes(d.state);
   const hidden = layoutVisibility(screen, data.rooms);
@@ -590,6 +618,7 @@ export function copyToGuest(
         id,
         JSON.stringify({
           ...family[id],
+          name: guest[id]?.name || undefined,
           ...(guest[id]?.guestControl ? { guestControl: true } : {}),
           hidden: !deviceOnly && !allowed("family", family, id),
         }),

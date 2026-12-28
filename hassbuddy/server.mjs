@@ -1,10 +1,11 @@
 import { climateCommand, climateInfo, holdDetails } from "./climate.mjs";
 import { discoverOvens, ovenInfo, ovenCommand } from "./ovens.mjs";
-import { list, edit, markOverride, scheduleInstances } from "./plans.mjs";
+import { list, edit, markOverride, scheduleCounts, scheduleInstances } from "./plans.mjs";
 import { access, session, report, log, setupNeeded } from "./auth.mjs";
 import {
   save,
   preferences,
+  deviceDefaults,
   allowed,
   project,
   ordered,
@@ -22,6 +23,8 @@ import {
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { query, read, registry } from "./ha.mjs";
+import { manageKasa, readKasaSchedules, readKasaScheduleInventory, scheduleSource } from "./kasa-plans.mjs";
+import { vacuumMap } from "./vacuum.mjs";
 const port = process.env.HB_TEST === "1" ? 4179 : 4173;
 const origin = process.env.PUBLIC_ORIGIN || "http://127.0.0.1:" + port;
 const host = new URL(origin).host;
@@ -93,10 +96,7 @@ async function home(freshMap = false) {
         return {
           id,
           sensors,
-          maps:
-            states.find((s) => s.entity_id === id).state === "unavailable"
-              ? []
-              : await maps(id),
+          getMap: vacuumMap(() => maps(id)),
         };
       }),
     );
@@ -172,6 +172,7 @@ async function home(freshMap = false) {
       excluded,
       diagnosticSensors,
       platforms: new Map(entities.map((e) => [e.entity_id, e.platform])),
+      scheduleSources: new Map(entities.map((e) => [e.entity_id, scheduleSource(e)])),
     };
     expires = Date.now() + 300000;
   }
@@ -201,6 +202,8 @@ async function home(freshMap = false) {
             state: state(id),
             unit: a.unit_of_measurement || "",
           };
+          const source = setup.scheduleSources.get(id);
+          if (source) info.scheduleSource = source;
           if (setup.diagnosticSensors.has(id)) info.diagnostic = true;
           if (id.startsWith("sensor.") && a.device_class === "temperature") {
             info.ambientTemperature = ![
@@ -217,6 +220,7 @@ async function home(freshMap = false) {
             )
           )
             info.brightness = Math.round(((a.brightness || 0) * 100) / 255);
+          if (id.startsWith("light.") && (a.supported_features & 32)) info.transition = true;
           if (setup.ovens.has(id))
             Object.assign(info, ovenInfo(id, setup.ovens.get(id), byId));
           if (id.startsWith("cover.")) {
@@ -245,12 +249,11 @@ async function home(freshMap = false) {
         ),
     })),
     robots: await Promise.all(
-      setup.robots.map(async ({ id, sensors, maps: cached }) => {
+      setup.robots.map(async ({ id, sensors, getMap }) => {
         const value = (key) =>
           state(sensors.find((x) => x.endsWith("_" + key)));
         const selected = value("selected_map")?.trim();
-        const available = freshMap ? await maps(id) : cached;
-        const map = available.find((m) => m.name.trim() === selected);
+        const map = await getMap(state(id), selected, freshMap);
         const image = sensors.find(
           (x) =>
             x.startsWith("image.") &&
@@ -534,7 +537,9 @@ function serve(ingress) {
       const screen =
         user?.role === "guest" ? user.profile : requested || "family";
       const guest = screen !== "family";
-      const path = profileRoute?.[2] || req.url;
+      const requestPath = profileRoute?.[2] || req.url;
+      const roomScheduleCounts = req.method === "GET" && requestPath === "/home?counts=1";
+      const path = roomScheduleCounts ? "/home" : requestPath;
       const hiddenTabs = guest ? guestHiddenTabs(screen) : [];
       if (path === "/plans" && hiddenTabs.includes("plans"))
         return res.writeHead(403).end();
@@ -550,8 +555,34 @@ function serve(ingress) {
         }
         const input = JSON.parse(body);
         if (path === "/plans" && user) {
-          if (input.op === "instances") return json(await scheduleInstances(input.id));
+          if (input.op === "instances") return json(await scheduleInstances(input.id,!guest&&user.role==="admin"));
           const raw = await home();
+          if (input.op === "manageKasa") {
+            if (guest || user.role !== "admin" || (input.operation !== "read" &&
+                (process.env.HB_PUBLISH !== "yes" || process.env.HB_TEST === "1")))
+              return res.writeHead(403).end();
+            const view = project(raw,screen,preferences(screen));
+            const visible = id => view.rooms.some(room => room.devices.some(d => d.id === id));
+            if (!["calendar","shared"].includes(input.scope) &&
+                (!visible(input.entity) || (input.operation === "copy" && !visible(input.destination))))
+              return res.writeHead(403).end();
+            const result = await manageKasa(query,input);
+            if (input.operation !== "read") log(user,"Kasa schedules · " + input.operation,"admin");
+            return json(result);
+          }
+          if (input.op === "kasaSchedules") {
+            const view = project(raw, screen, preferences(screen));
+            if (!view.rooms.some(room => room.devices.some(d => d.id === input.entity)))
+              return res.writeHead(403).end();
+            return json(await readKasaSchedules(query, input.entity));
+          }
+          if (input.op === "kasaScheduleInventory") {
+            if (!Array.isArray(input.entities)) return res.writeHead(400).end();
+            const view = project(raw, screen, preferences(screen));
+            const visible = new Set(view.rooms.flatMap((room) => room.devices.map((d) => d.id)));
+            const targets = [...new Set(input.entities.filter((id) => visible.has(id)))];
+            return json(await readKasaScheduleInventory(query, targets));
+          }
           return json(
             await edit(
               input,
@@ -657,7 +688,7 @@ function serve(ingress) {
         !user
       )
         return res.writeHead(401).end();
-      if (path === "/plans") return json(await list());
+      if (path === "/plans") return json({ ...await list(!guest && user?.role==="admin"), kasaAdmin: !guest && user?.role === "admin" });
       if (path === "/admin") {
         if (user?.role !== "admin") throw Error();
         const [cfg, states] = await query("get_config", "get_states");
@@ -674,18 +705,22 @@ function serve(ingress) {
       if (path === "/home" || path === "/editor") {
         const raw = await home(),
           prefs = preferences(screen);
-        const view = path === "/editor" ? raw : project(raw, screen, prefs);
+        const editor = path === "/editor";
+        const view = editor ? deviceDefaults(raw, screen) : project(raw, screen, prefs);
+        const counts = (editor || roomScheduleCounts) && !hiddenTabs.includes("plans")
+          ? await scheduleCounts(editor ? project(raw, screen, prefs) : view, !guest && user.role === "admin")
+          : undefined;
         return res.writeHead(200, { "content-type": "application/json" }).end(
           JSON.stringify({
             ...ordered(view, screen, prefs),
-            ...(path === "/editor"
+            ...(editor
               ? {
                   layoutHidden: layoutVisibility(screen, raw.rooms),
                   floorControls: floorControls(screen),
                 }
               : {}),
             prefs:
-              path === "/editor"
+              editor
                 ? prefs
                 : Object.fromEntries(
                     [
@@ -693,6 +728,7 @@ function serve(ingress) {
                       ...view.rooms.flatMap((r) => r.devices),
                     ].map((d) => [d.id, prefs[d.id] || {}]),
                   ),
+            scheduleCounts: counts,
           }),
         );
       }

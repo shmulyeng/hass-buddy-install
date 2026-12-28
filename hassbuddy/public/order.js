@@ -7,7 +7,7 @@ const titles = {
   scripts: "Scripts",
   climate: "Climate",
   status: "Room status",
-  covers: "Covers",
+  covers: "Doors",
   locks: "Locks",
   switches: "Switches",
 };

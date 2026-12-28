@@ -33,6 +33,8 @@ const hiddenTabs = (profile = screen) =>
   user?.role === "guest"
     ? user.hiddenTabs || []
     : guestProfiles.find((item) => item.id === profile)?.hiddenTabs || [];
+const canOpenPage = (target, profile = screen) =>
+  (target !== "settings" || admin) && !hiddenTabs(profile).includes(target);
 async function persist(url, changes) {
   const response = await fetch(url + "/preferences", {
     method: "POST",
@@ -107,7 +109,7 @@ function actionGroup(r, type) {
         items
           .map(
             (d) =>
-              `<div class="line action-row" data-entity="${d.id}">${name(d)}${runButton(d)}</div>`,
+              `<div class="line action-row" data-entity="${d.id}">${name(d)}<span class="device-actions">${runButton(d)}${type === "scene" ? deviceSchedules(d) : ""}</span></div>`,
           )
           .join("")
     : "";
@@ -394,7 +396,7 @@ function room(r) {
   const parts = {
     locks: locks.length ? "<h2>Locks</h2>" + locks.map(lockCard).join("") : "",
     covers: covers.length
-      ? "<h2>Covers</h2>" + covers.map(coverCard).join("")
+      ? "<h2>Doors</h2>" + covers.map((d) => coverCard(d) + deviceSchedules(d)).join("")
       : "",
     scenes: actionGroup(r, "scene"),
     scripts: actionGroup(r, "script"),
@@ -409,12 +411,12 @@ function room(r) {
           lights(r)
             .map(
               (d) =>
-                `<div class="line" data-entity="${d.id}">${name(d)} ${usable(d) ? bulb([d]) : "Unavailable"}</div>${lights(r).length > 1 ? dim([d]) : ""}`,
+                `<div class="line" data-entity="${d.id}">${name(d)}<span class="device-actions">${usable(d) ? bulb([d]) : "Unavailable"}${deviceSchedules(d)}</span></div>${lights(r).length > 1 ? dim([d]) : ""}`,
             )
             .join("")
         : "<p>No lights assigned yet.</p>"),
     climate: climates.length
-      ? "<h2>Climate</h2>" + climates.map((d) => climate(d, name(d))).join("")
+      ? "<h2>Climate</h2>" + climates.map((d) => climate(d, name(d)) + deviceSchedules(d)).join("")
       : "",
     status: other.length
       ? "<h2>Room status</h2>" +
@@ -430,7 +432,7 @@ function room(r) {
         switches
           .map(
             (d) =>
-              `<div class="line" data-entity="${d.id}">${name(d)} ${switchButton(d)}</div>`,
+              `<div class="line" data-entity="${d.id}">${name(d)}<span class="device-actions">${switchButton(d)}${deviceSchedules(d)}</span></div>`,
           )
           .join("")
       : "",
@@ -455,13 +457,22 @@ const typeLabels = {
   water_heater: "Ovens",
   climate: "Climate",
   fan: "Fans",
-  cover: "Covers",
+  cover: "Doors",
   lock: "Locks",
   sensor: "Sensors",
   binary_sensor: "Binary sensors",
 };
 const groupState = new Map();
 const deviceType = (d) => (light(d) ? "light" : d.id.split(".")[0]);
+function deviceSchedules(d) {
+  if (!canOpenPage("plans") || !/^(light|switch|climate|cover|vacuum|scene)\./.test(d.id))
+    return "";
+  const params = new URLSearchParams({ device: d.id });
+  if (admin && screen !== "family") params.set("screen", screen);
+  const count = data.scheduleCounts?.[d.scheduleSource || d.id];
+  const label = "Schedules for " + name(d) + (count ? ` (${count})` : "");
+  return `<a class="device-schedule-link" href="#/schedules?${esc(params.toString())}" data-schedule-device="${esc(d.id)}" aria-label="${label}" title="${label}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4ZM4 10h16M8 3v4m8-4v4M9 15l2 2 4-4" /></svg>${count ? `<span class="device-schedule-count" aria-hidden="true">${count}</span>` : ""}</a>`;
+}
 function deviceCard(d) {
   const option = d.entity
     ? `<label><input type="checkbox" data-header="${d.id}" ${visible(d) && prefs[d.id]?.header ? "checked" : ""}> Add to room header</label>`
@@ -473,7 +484,7 @@ function deviceCard(d) {
       ? `<label><input type="checkbox" data-guest-control="${esc(d.id)}" ${prefs[d.id]?.guestControl ? "checked" : ""} ${visible(d) ? "" : "disabled"}> Allow guest control</label>`
       : "";
   return `<div class="device"><div class="device-name"><input aria-label="Friendly name" data-name="${d.id}" placeholder="${esc(d.name)}" value="${esc(prefs[d.id]?.name || "")}">${visibility(d)}</div>
-    <small>${esc(d.entity || d.id)}${d.diagnostic ? " · Diagnostic" : ""}${d.state === "unavailable" ? " · Unavailable" : ""}</small>${option}${guestControl}</div>`;
+    <small>${esc(d.entity || d.id)}${d.diagnostic ? " · Diagnostic" : ""}${d.state === "unavailable" ? " · Unavailable" : ""}</small>${option}${guestControl}${visible(d) ? deviceSchedules(d) : ""}</div>`;
 }
 function deviceGroups(r) {
   return Object.entries(typeLabels)
@@ -533,7 +544,7 @@ function settings(r) {
   const originRoom = data.rooms.find((room) => room.id === configurationRoom);
   return (
     `${originRoom ? `<button id="back-to-room">‹ Back to ${esc(originRoom.name)}</button>` : ""}<h1>Devices</h1>${deviceScreenPicker()}<button id="arrange">↕ Reorder floors, rooms & devices</button>${guestProfiles.length ? `<button id="copy-guest">Copy Family to Guest →</button>` : ""}<p>Changes save automatically across browsers. Hidden devices stay here for editing.</p>
-    ${data.robots.length ? `<details class="device-type" open><summary class="disclosure">Vacuums · Whole home</summary>${data.robots.map((v) => `<div class="line">${title(v.name)} ${visibility(v)}</div>`).join("")}</details>` : ""}
+    ${data.robots.length ? `<details class="device-type" open><summary class="disclosure">Vacuums · Whole home</summary>${data.robots.map((v) => `<div class="line">${title(v.name)} ${visibility(v)}${visible(v) ? deviceSchedules(v) : ""}</div>`).join("")}</details>` : ""}
     <h2>Room devices</h2><select aria-label="Room" id="area">${data.rooms.map((a) => `<option value="${a.id}" ${r.id === a.id ? "selected" : ""}>${esc(a.name)}${hidden.rooms.includes(a.id) || hidden.floors.includes(a.floorId) ? " · Hidden" : ""}</option>`).join("")}</select>
     <fieldset class="layout-visibility"><legend>Visibility on ${screen !== "family" ? esc(profileLabel()) : "Family"}</legend>
       <label><input type="checkbox" data-layout-kind="floor" data-layout-id="${esc(r.floorId)}" ${floorHidden ? "" : "checked"}> Show floor · ${esc(r.floor)}</label>
@@ -559,7 +570,7 @@ function clean() {
   robot = v.id;
   const active = ["cleaning", "paused", "returning"].includes(v.state);
   const list = Object.entries(v.rooms);
-  return `<h1>${title(v.name)}</h1>
+  return `<h1>${title(v.name)}</h1>${deviceSchedules(v)}
  <div class="line mint">${title(v.state)} ${v.map ? " · " + esc(v.map) : ""}<span>${Number.isFinite(Number(v.battery)) ? v.battery + "% battery" : ""}</span></div>
  ${v.room && !["unavailable", "unknown"].includes(v.room) ? `<h2>${active ? "Current" : "Last reported"} room · ${esc(v.room)}</h2>` : ""}
  ${active && Number.isFinite(Number(v.progress)) ? `<progress max="100" value="${v.progress}"></progress> ${v.progress}%` : ""}
@@ -575,7 +586,7 @@ const routes = {
   clean: "clean",
   account: "account",
 };
-let planId, planRoom, loadedScreen, configurationRoom;
+let planId, planRoom, planDevice, loadedScreen, configurationRoom;
 const onlyGuestRoom = () =>
   guest && loadedScreen === screen && data.rooms.length === 1
     ? data.rooms[0]
@@ -590,10 +601,9 @@ function writeRoute(replace = false) {
   const homeHash = "#/home" + (params.size ? "?" + params : "");
   if ((page === "room" || page === "settings") && area)
     params.set("room", area);
-  if (page === "plans" && planId) {
-    params.set("edit", planId);
-    if (planRoom) params.set("room", planRoom);
-  }
+  if (page === "plans" && planId) params.set("edit", planId);
+  if (page === "plans" && planRoom) params.set("room", planRoom);
+  if (page === "plans" && planDevice) params.set("device", planDevice);
   const hash = "#/" + routes[page] + (params.size ? "?" + params : "");
   const directRoom = page === "room" && onlyGuestRoom();
   if (page === "room" && !directRoom) {
@@ -624,10 +634,7 @@ function writeRoute(replace = false) {
 function highlightTab() {
   for (const button of nav.querySelectorAll("[data-page]")) {
     const tab = button.dataset.page;
-    button.hidden =
-      tab === "clean"
-        ? !cleanVisible()
-        : (tab === "settings" && !admin) || hiddenTabs().includes(tab);
+    button.hidden = tab === "clean" ? !cleanVisible() : !canOpenPage(tab);
     button.classList.toggle("active", tab === (page === "room" ? "home" : page));
   }
   nav.hidden =
@@ -635,10 +642,9 @@ function highlightTab() {
 }
 async function navigate(
   next,
-  { roomId, profile = screen, edit, replace = false, fromRoom } = {},
+  { roomId, profile = screen, edit, device, replace = false, fromRoom } = {},
 ) {
-  if ((next === "settings" && !admin) || hiddenTabs(profile).includes(next))
-    next = "home";
+  if (!canOpenPage(next, profile)) next = "home";
   if (admin && profile !== "family") previewProfile = profile;
   if (profile !== screen) {
     chosen.clear();
@@ -653,7 +659,8 @@ async function navigate(
   page = next;
   if (roomId && page !== "plans") area = roomId;
   planId = edit;
-  planRoom = page === "plans" && edit === "new" ? roomId : undefined;
+  planRoom = page === "plans" && !device ? roomId : undefined;
+  planDevice = page === "plans" ? device : undefined;
   writeRoute(replace);
   highlightTab();
   window.scrollTo(0, 0);
@@ -695,6 +702,7 @@ function restoreRoute() {
     roomId: params.get("room"),
     fromRoom: history.state?.configurationRoom,
     edit: params.get("edit"),
+    device: params.get("device"),
     replace: true,
   });
 }
@@ -723,7 +731,7 @@ function render() {
           ? settings(r)
           : clean();
 }
-async function refresh(force = false) {
+async function refresh(force = false, background = false) {
   const rev = ++version;
   try {
     await saving;
@@ -733,8 +741,10 @@ async function refresh(force = false) {
       await persist(".", JSON.parse(old));
       localStorage.removeItem("prefs");
     }
+    const roomCounts = (page === "room" || (guest && page === "home")) && canOpenPage("plans");
+    const fetchCounts = roomCounts && (!background || loadedScreen !== screen || !data?.scheduleCounts);
     const response = await fetch(
-      base() + (page === "settings" ? "/editor" : "/home"),
+      base() + (page === "settings" ? "/editor" : fetchCounts ? "/home?counts=1" : "/home"),
     );
     if (response.status === 401) {
       location.reload();
@@ -742,6 +752,8 @@ async function refresh(force = false) {
     }
     const next = await response.json();
     if (rev !== version) return;
+    if (roomCounts && !fetchCounts && loadedScreen === screen)
+      next.scheduleCounts = data.scheduleCounts;
     prefs = next.prefs;
     const changed = JSON.stringify(next) !== JSON.stringify(data);
     data = next;
@@ -750,8 +762,14 @@ async function refresh(force = false) {
     if (page === "plans" || page === "account") {
       highlightTab();
       if (page === "plans")
-        await plans(base(), data, planRoom, planId, (edit, replace) =>
-          navigate("plans", { edit, replace }),
+        await plans(
+          base(),
+          data,
+          planRoom,
+          planId,
+          (edit, replace, device = planDevice, roomId = planRoom) =>
+            navigate("plans", { edit, replace, device, roomId }),
+          planDevice,
         );
       return;
     }
@@ -762,7 +780,8 @@ async function refresh(force = false) {
   }
 }
 function enablePullToRefresh() {
-  const threshold = 72;
+  const threshold = 120;
+  const dragStart = 24;
   const indicator = document.createElement("div");
   indicator.className = "pull-refresh";
   indicator.hidden = true;
@@ -800,6 +819,15 @@ function enablePullToRefresh() {
     armed = false;
     indicator.hidden = true;
   }
+  function insideScrollablePanel(target) {
+    for (let element = target; element && element !== document.body; element = element.parentElement) {
+      if (
+        element.scrollHeight > element.clientHeight + 1 &&
+        /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)
+      ) return true;
+    }
+    return false;
+  }
   window.addEventListener(
     "touchstart",
     (event) => {
@@ -809,7 +837,8 @@ function enablePullToRefresh() {
         window.scrollY > 1 ||
         event.touches.length !== 1 ||
         !canRefresh() ||
-        event.target.closest("input, select, textarea, nav")
+        event.target.closest("button, a, input, select, textarea, summary, nav") ||
+        insideScrollablePanel(event.target)
       )
         return;
       const touch = event.touches[0];
@@ -825,12 +854,13 @@ function enablePullToRefresh() {
       const touch = event.touches[0];
       const down = touch.clientY - start.y;
       const across = Math.abs(touch.clientX - start.x);
-      if (down < -8 || (across > 15 && across > down)) return reset();
-      if (down <= 10) {
+      if (down < -8 || (across > dragStart && across * 1.5 > down)) return reset();
+      if (down < dragStart) {
         armed = false;
         indicator.hidden = true;
         return;
       }
+      if (window.scrollY > 1) return reset();
       if (event.cancelable) event.preventDefault();
       armed = down >= threshold;
       indicator.textContent = armed ? "Release to refresh" : "Pull to refresh";
@@ -1040,6 +1070,11 @@ document.onchange = ({ target: t }) => {
     });
 };
 document.onclick = async (e) => {
+  const link = e.target.closest("[data-schedule-device]");
+  if (link && user && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    return navigate("plans", { device: link.dataset.scheduleDevice });
+  }
   const b = e.target.closest("button");
   if (!b || !user || busy) return;
   const d = b.dataset;
@@ -1131,6 +1166,7 @@ document.onclick = async (e) => {
             .flatMap((r) => r.devices)
             .find((x) => x.id === req.id);
           if (page === "room" && screen === "family") {
+            if (data.scheduleCounts) next.scheduleCounts = data.scheduleCounts;
             data = next;
             prefs = next.prefs;
             render();
@@ -1282,6 +1318,6 @@ if (user) {
       !pullRefreshing &&
       !["plans", "account", "settings"].includes(page)
     )
-      refresh();
+      refresh(false, true);
   }, 10000);
 }

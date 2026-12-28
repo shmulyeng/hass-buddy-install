@@ -20,7 +20,15 @@ export function query(...commands) {
       ws.close();
       err ? reject(Error(err)) : resolve(results);
     };
-    const timer = setTimeout(() => finish("HA timeout"), 20000);
+    const batch = commands.some(
+      (c) =>
+        c?.domain === "kasa_schedule" &&
+        ["plan_save", "plan_delete", "calendar_sync"].includes(c.service),
+    );
+    const timer = setTimeout(
+      () => finish("HA timeout"),
+      batch ? 200000 : 20000,
+    );
     ws.onerror = () => finish("HA unavailable");
     ws.onmessage = ({ data }) => {
       const m = JSON.parse(data);
@@ -72,18 +80,12 @@ export async function writeAutomation(key, config) {
   // An immediate delete during that interval can leave an orphan automation.
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
-    const result = await fetch(HA_URL + "/api/states/automation." + key, {
-      headers: { authorization: "Bearer " + HA_TOKEN },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (result.status === 404) {
-      if (!config) return;
-    } else if (result.ok) {
-      const entity = await result.json();
-      if (entity.attributes.id !== key) throw Error("Unexpected automation ID");
-      if (config && entity.state === "on") return;
-    } else throw Error("Automation check failed " + result.status);
+    const [states] = await query("get_states");
+    const matching = states.filter((s) =>
+      s.entity_id.startsWith("automation.") && s.attributes.id === key,
+    );
+    if (matching.length > 1) throw Error("Unexpected duplicate automation ID");
+    if (config ? matching[0]?.state === "on" : matching.length === 0) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw Error("Automation runtime change not confirmed");

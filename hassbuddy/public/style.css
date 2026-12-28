@@ -538,7 +538,159 @@ legend {
 }
 .schedule-instances {
   background: #f6f1ff;
+  border: 1px solid #ece5f7;
   margin-bottom: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.schedule-instances > summary {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.schedule-instances > summary > span,
+.schedule-action-time,
+.schedule-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.schedule-instances > summary small {
+  margin: 0 0 0 auto;
+}
+.schedule-instances svg,
+.schedule-tools svg,
+.schedule-action-list svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.schedule-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+.schedule-tools button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: #f4effb;
+  color: #462383;
+}
+.schedule-tools [data-remove] {
+  color: #a72948;
+}
+.kasa-device-heading,
+.kasa-device-overview,
+.kasa-device-status,
+.kasa-device-status > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kasa-device-heading svg,
+.kasa-device-status svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.kasa-device-overview {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 0;
+}
+.kasa-device-overview .schedule-tools {
+  margin: 0 0 0 auto;
+}
+.kasa-rule-count {
+  font-size: 14px;
+}
+.kasa-scheduler-state {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #f0ebfa;
+  color: #462383;
+  font-size: 13px;
+}
+.kasa-scheduler-state.is-enabled {
+  background: #e7f6ef;
+  color: #14634f;
+}
+.kasa-device-status {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: #5c516f;
+  font-size: 13px;
+  font-weight: 500;
+}
+.kasa-device-empty,
+.kasa-device-warning {
+  margin: 10px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.kasa-device-empty {
+  color: #5c516f;
+}
+.kasa-device-warning {
+  color: #973444;
+}
+.shared-schedule-card .schedule-description {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.schedule-source,
+.schedule-power {
+  border-radius: 6px;
+  background: #f0ebfa;
+  color: #462383;
+  padding: 3px 7px;
+  font-size: 13px;
+}
+.schedule-power.is-on {
+  color: #14634f;
+  background: #e7f6ef;
+}
+.schedule-targets,
+.schedule-card-status {
+  color: #5c516f;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.schedule-action-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.schedule-action-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid #ece5f7;
+}
+.schedule-action-repeat {
+  color: #5c516f;
+  font-size: 14px;
+  font-weight: 500;
+}
+.schedule-instances .instance-list:not(:empty) {
+  margin-top: 8px;
 }
 .instance-list ul {
   list-style: none;
@@ -1095,6 +1247,121 @@ details[open] > .disclosure::after {
 }
 .device-type label {
   font-size: 14px;
+}
+.device-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.device-schedule-link {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #eeebf4;
+  color: #462383;
+  vertical-align: middle;
+}
+.device-schedule-count {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -2px;
+  min-width: 20px;
+  padding-inline: 4px;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: #5229a7;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+.device-schedule-link svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.device-schedule-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.schedule-device-picker {
+  margin-block: 16px;
+  border: 1px solid #ece5f7;
+}
+.schedule-device-picker > summary small {
+  margin: 0 0 0 auto;
+  text-align: right;
+}
+.schedule-picker-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.schedule-device-picker label {
+  display: grid;
+  gap: 4px;
+}
+.schedule-device-picker ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.schedule-device-picker [data-device-matches] ul,
+.schedule-picker-rooms {
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.schedule-picker-room {
+  margin: 0;
+  padding: 0 2px;
+  border-top: 1px solid #ece5f7;
+  border-radius: 0;
+}
+.schedule-picker-room > summary {
+  padding: 10px 4px;
+  min-height: 44px;
+}
+.schedule-picker-room ul {
+  padding-inline-start: 12px;
+}
+.schedule-device-picker li button {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.schedule-device-picker li button[aria-pressed="true"] {
+  background: #f0e8ff;
+  color: #462383;
+}
+.schedule-picker-room [data-room-choice] {
+  color: #462383;
+  font-weight: 700;
+}
+.schedule-device-picker [role="status"] {
+  margin: 0 0 6px;
+}
+.schedule-native-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+}
+.schedule-native-toggle input {
+  accent-color: #6332dd;
+}
+.kasa-program-status:empty {
+  display: none;
 }
 .device-type input[type="checkbox"] {
   accent-color: #6332dd;

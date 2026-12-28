@@ -26,6 +26,15 @@ export function verifyAction(rule, home, screen, prefs, old) {
     return;
   }
 
+  if (rule.kind === "scene") {
+    const [id] = rule.targets;
+    const entity = devices.get(id)?.entity;
+    if (rule.targets.length !== 1 || !rule.on || rule.end || !entity?.startsWith("scene.") ||
+        entity !== id.split("@")[0])
+      throw Error("Choose one scene that is visible on this screen.");
+    return;
+  }
+
   if (rule.kind === "cover") {
     const start = rule.on ? "open_cover" : "close_cover";
     const end = rule.on ? "close_cover" : "open_cover";
@@ -41,7 +50,7 @@ export function verifyAction(rule, home, screen, prefs, old) {
       })
     )
       throw Error(
-        "Choose covers that support these actions and can be controlled on this screen.",
+        "Choose doors that support these actions and can be controlled on this screen.",
       );
     return;
   }
@@ -158,6 +167,8 @@ function climateActions(rule) {
 }
 
 export function scheduledActions(rule, end = false) {
+  if (rule.kind === "scene")
+    return [service("scene.turn_on", rule.targets[0].split("@")[0])];
   if (rule.kind === "cover") {
     const open = end ? !rule.on : rule.on;
     return rule.targets.map((id) => ({

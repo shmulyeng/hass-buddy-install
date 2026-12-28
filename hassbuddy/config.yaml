@@ -1,5 +1,5 @@
 name: HassBuddy
-version: "0.1.47"
+version: "0.1.62"
 slug: hassbuddy
 url: https://github.com/shmulyeng/hass-buddy-install/tree/main/hassbuddy
 description: Room controls, guest screens and YidCal lighting schedules
@@ -9,6 +9,10 @@ arch:
 startup: application
 boot: auto
 homeassistant_api: true
+map:
+  - type: homeassistant_config
+    read_only: false
+    path: /homeassistant
 init: false
 ingress: true
 ingress_port: 8099
