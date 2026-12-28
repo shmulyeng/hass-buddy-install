@@ -1,5 +1,12 @@
 import { query } from "./ha.mjs";
 
+function defaultOnMode(modes) {
+  const active = modes?.filter((mode) => mode !== "off") || [];
+  return active.length === 1
+    ? active[0]
+    : ["heat_cool", "heat", "cool"].find((mode) => active.includes(mode));
+}
+
 export async function holdDetails() {
   try {
     const [r] = await query({
@@ -37,6 +44,8 @@ export function climateInfo(s, platform, details) {
     range,
     supportsRange: Boolean(a.supported_features & 2),
     supportsTemperature: Boolean(a.supported_features & 1),
+    supportsTurnOff: Boolean(a.supported_features & 128),
+    supportsTurnOn: Boolean(a.supported_features & 256),
     platform,
     preset: a.preset_mode,
     gap: range ? a.target_temp_step || 1 : 0,
@@ -69,6 +78,8 @@ export function climateInfo(s, platform, details) {
       ["TemporaryHold", "PermanentHold", "NoHold", "HoldUntil"].includes(v),
     );
   }
+  info.canTurnOn = info.supportsTurnOn || Boolean(defaultOnMode(info.modes));
+  info.canTurnOff = info.supportsTurnOff || Boolean(info.modes?.includes("off"));
   return info;
 }
 
@@ -90,6 +101,17 @@ export function climateCommand(d, { action, id, value }) {
   if (action === "mode") {
     if (!d.modes?.includes(value)) throw Error();
     return call("climate", "set_hvac_mode", { hvac_mode: value });
+  }
+  if (action === "climate-power") {
+    if (typeof value?.on !== "boolean" || value.previous !== d.state || value.on !== (d.state === "off")) {
+      throw Error("Thermostat power changed");
+    }
+    if (value.on ? d.supportsTurnOn : d.supportsTurnOff) {
+      return call("climate", value.on ? "turn_on" : "turn_off", {});
+    }
+    const mode = value.on ? defaultOnMode(d.modes) : "off";
+    if (!mode || !d.modes?.includes(mode)) throw Error("Thermostat power control unavailable");
+    return call("climate", "set_hvac_mode", { hvac_mode: mode });
   }
   if (d.kind === "vacation" || d.state === "off" || value.previous !== d.state)
     throw Error();

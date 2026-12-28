@@ -414,6 +414,7 @@ async function command(
     if (
       !entryControl ||
       !device?.coverActions?.includes(service) ||
+      (value?.previous !== undefined && value.previous !== device.state) ||
       !["open", "closed", "opening", "closing"].includes(device.state)
     )
       throw Error("Cover control unavailable");
@@ -449,7 +450,7 @@ async function command(
       service_data: {},
     });
   }
-  if (["mode", "targets", "hold"].includes(action)) {
+  if (["mode", "targets", "hold", "climate-power"].includes(action)) {
     return dispatch(
       climateCommand(
         devices.find((x) => x.id === id),

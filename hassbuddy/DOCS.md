@@ -18,12 +18,14 @@ After signing in on Android, long-press an empty spot on your home screen and op
 
 | Widget | Default size | Controls |
 | --- | --- | --- |
-| **Quick toggle** | 1×1 | Shows an icon and compact labels. Tap the tile to toggle a device or press a button. |
+| **Quick toggle** | 1×1 | Shows an icon and compact labels. Tap the tile to toggle a device, operate a cover, switch climate power, or press a button. |
 | **Device or group** | 2×1 | Shows the device and room names with more space and a separate action icon. |
-| **Thermostat** | 3×2 | Shows the room, temperature, and mode. Use + or − to adjust the active setpoints. |
-| **Room controls** | 4×3 | Scroll through the room's visible devices, toggle lights and switches, and press buttons. |
+| **Thermostat** | 3×2 | Shows the room, temperature, and mode. Use the power icon to turn climate equipment on or off, and + or − to adjust the active setpoints. |
+| **Room controls** | 4×3 | Scroll through the room's visible devices and operate supported lights, switches, covers, thermostats, and buttons. |
 
-Quick toggle and Device or group use lavender for on, pale blue for off, and gray with a warning icon when unavailable. The launcher determines the exact dimensions and resize options. A lighting group is **On** when any member is on. Toggling it turns off the available members if any are on, and turns them on if all are off.
+Quick toggle and Device or group use lavender for on or open, pale blue for off or closed, and gray with a warning icon when unavailable. The launcher determines the exact dimensions and resize options. A lighting group is **On** when any member is on. Toggling it turns off the available members if any are on, and turns them on if all are off.
+
+Tapping a moving cover stops it when the device supports Stop. Opening or closing a garage door, door, or gate requires confirmation. Guest widgets use their guest profile's cover permissions.
 
 ## Button and select entities
 
