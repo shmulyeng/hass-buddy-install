@@ -352,17 +352,18 @@ function lockIcon(service) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="${shackle} M12 15v2"/></svg>`;
 }
 function lockCard(device) {
-  const ready = ["locked", "unlocked", "jammed", "open"].includes(device.state);
+  const service = device.state === "locked"
+    ? "unlock"
+    : ["unlocked", "open"].includes(device.state) ? "lock" : null;
+  const permitted = entryControl(device);
   return `<div class="device lock-card" data-entity="${esc(device.id)}">
-    ${name(device)}<small>${title(device.state)}</small>
-    ${
-      entryControl(device)
-        ? `<div class="lock-actions">
-      <button class="lock-button" data-lock-action="lock" aria-label="Lock" title="Lock" ${!ready || device.state === "locked" ? "disabled" : ""}>${lockIcon("lock")}</button>
-      <button class="lock-button" data-lock-action="unlock" aria-label="Unlock" title="Unlock" ${!ready || device.state === "unlocked" || device.state === "open" ? "disabled" : ""}>${lockIcon("unlock")}</button>
-    </div>`
-        : "<small>Guest view · Status only</small>"
-    }</div>`;
+    <div class="lock-caption">${name(device)}<small>${title(device.state)}</small>
+      ${permitted ? "" : "<small>Guest view · Status only</small>"}
+    </div>
+    ${permitted && service
+      ? `<button type="button" class="lock-button" data-lock-action="${service}" aria-label="${title(service)}" title="${title(service)}">${lockIcon(service)}</button>`
+      : ""}
+  </div>`;
 }
 function operateLock(device, service) {
   const send = (code) =>

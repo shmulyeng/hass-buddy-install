@@ -1605,10 +1605,14 @@ html {
   margin-top: 6px;
 }
 
-.lock-actions {
+.lock-card {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lock-caption {
+  min-width: 0;
 }
 .lock-button,
 .switch-toggle {
@@ -1631,16 +1635,13 @@ html {
   background: #eeebf4;
   color: #5b536f;
 }
-.lock-actions .lock-button {
+.lock-card .lock-button {
   background: #e6eeff;
   color: #274f8c;
 }
-.lock-actions [data-lock-action="unlock"] {
+.lock-card [data-lock-action="unlock"] {
   background: #ffedcf;
   color: #813e12;
-}
-.lock-actions button:disabled {
-  opacity: 0.5;
 }
 
 .account-section {
