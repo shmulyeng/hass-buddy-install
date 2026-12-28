@@ -27,7 +27,7 @@ Quick toggle and Device or group use lavender for on or open, pale blue for off 
 
 Tapping a moving cover stops it when the device supports Stop. Opening or closing a garage door, door, or gate requires confirmation. Guest widgets use their guest profile's cover permissions.
 
-Use **Widget label (optional)** when adding or reconfiguring any widget. Leave it blank to use the current device or room name.
+Use **Widget label (optional)** when adding or reconfiguring any widget. A custom label replaces the device and room names on that widget. Use **Icon** to pick a Material Design icon or choose **Use Home Assistant icon** to follow the icon assigned in Home Assistant.
 
 ## Button and select entities
 

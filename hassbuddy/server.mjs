@@ -116,6 +116,7 @@ async function home(freshMap = false) {
     const rooms = areas.map((a) => ({
       id: a.area_id,
       name: a.name,
+      icon: a.icon || undefined,
       floorId: a.floor_id || "_unassigned",
       floor: floors.find((f) => f.floor_id === a.floor_id)?.name || "Other",
       photo: /^\/api\/image\/serve\/[\w-]+\/\d+x\d+$/.test(a.picture)
@@ -200,6 +201,9 @@ async function home(freshMap = false) {
       excluded,
       diagnosticSensors,
       platforms: new Map(entities.map((e) => [e.entity_id, e.platform])),
+      entityIcons: new Map(entities
+        .filter((e) => e.icon || e.original_icon)
+        .map((e) => [e.entity_id, { custom: e.icon, original: e.original_icon }])),
       scheduleSources: new Map(entities.map((e) => [e.entity_id, scheduleSource(e)])),
     };
     expires = Date.now() + 300000;
@@ -224,9 +228,11 @@ async function home(freshMap = false) {
         .filter((id) => byId.has(id))
         .map((id) => {
           const a = byId.get(id).attributes;
+          const icons = setup.entityIcons.get(id);
           const info = {
             id,
             name: name(id),
+            icon: icons?.custom || a.icon || icons?.original || undefined,
             state: state(id),
             unit: a.unit_of_measurement || "",
           };
