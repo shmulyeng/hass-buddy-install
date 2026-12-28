@@ -245,6 +245,7 @@ async function home(freshMap = false) {
           if (source) info.scheduleSource = source;
           if (setup.diagnosticSensors.has(id)) info.diagnostic = true;
           if (id.startsWith("sensor.") && a.device_class === "temperature") {
+            info.temperatureSensor = true;
             info.ambientTemperature = ![
               "octoprint",
               "bambu_lab",

@@ -1,4 +1,4 @@
-import { climate, editClimate, openRoomClimate } from "./climate.js";
+import { climate, editClimate, formatTemperature, openRoomClimate } from "./climate.js";
 import { ovenCard, openOven } from "./oven.js";
 import { arrange, copyDialog } from "./order.js";
 import { plans } from "./plans.js";
@@ -146,7 +146,7 @@ function roomImage(r, detail = false) {
   const ready = ["idle", "docked"].includes(vacuum?.state);
   const label = esc(r.name);
   const temperature = r.temperature
-    ? `<span class="room-temp">${esc(Math.round(r.temperature.value) + r.temperature.unit)}</span>`
+    ? `<span class="room-temp">${formatTemperature(r.temperature.value)}</span>`
     : "";
   const clean = segments?.length
     ? `<button class="vacuum-shortcut" data-action="clean" data-segment="${segments.join(",")}" data-clean-area="${esc(r.id)}" aria-label="Clean ${label}" title="${ready ? "Clean " + label : "Vacuum unavailable"}" ${ready ? "" : "disabled"}>
@@ -183,7 +183,7 @@ function floorActions(id, label) {
   const button = (action, text, color, icon, disabled = false) =>
     `<button class="${color}" data-floor-action="${action}" data-floor-id="${esc(id)}" aria-label="${esc(text)}" title="${esc(text)}" ${disabled ? "disabled" : ""}>${icon}</button>`;
   const temp = controls.temperature
-    ? `<span class="floor-temp">${esc(Math.round(controls.temperature.value) + controls.temperature.unit)}</span>`
+    ? `<span class="floor-temp">${formatTemperature(controls.temperature.value)}</span>`
     : "";
   const thermostat = controls.thermostat
     ? button(
@@ -450,7 +450,7 @@ function room(r) {
         other
           .map(
             (d) =>
-              `<div class="line" data-entity="${d.id}">${name(d)}<small>${esc(d.state)} ${esc(d.unit)}</small></div>`,
+              `<div class="line" data-entity="${d.id}">${name(d)}<small>${esc(sensorReading(d))}</small></div>`,
           )
           .join("")
       : "",
@@ -475,6 +475,14 @@ function room(r) {
       .join("") +
     (admin ? `<button data-edit="${r.id}">Configure devices</button>` : "")
   );
+}
+function sensorReading(device) {
+  if (device.temperatureSensor || /^(?:°[CF]|[℃℉K])$/i.test(device.unit)) {
+    const state = String(device.state ?? "");
+    const value = state.trim() ? Number(state) : NaN;
+    return Number.isFinite(value) ? formatTemperature(value) : device.state;
+  }
+  return [device.state, device.unit].filter(Boolean).join(" ");
 }
 const typeLabels = {
   light: "Lights",

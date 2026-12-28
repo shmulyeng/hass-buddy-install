@@ -37,8 +37,8 @@ function until(d) {
     (Number(h) >= 12 ? " PM" : " AM")
   );
 }
-const degree = (n, unit = "°") =>
-  Number.isFinite(n) ? Math.round(n) + unit : "—";
+export const formatTemperature = (value) =>
+  Number.isFinite(value) ? Math.round(value) + "°" : "—";
 export function coolTargetForHeat(d, heat, cool) {
   const minimum = heat + (d.gap || d.step || 1);
   return cool >= minimum
@@ -82,11 +82,11 @@ export function climate(d, name) {
   const editable = online && d.state !== "off" && d.kind !== "vacation";
   const targets = sides(d);
   return `<section class="device thermostat" data-climate="${d.id}">
- <div class="air-heading"><div>${name}<small>${label(d.activity || d.state)}</small></div><strong>${degree(d.current, esc(d.unit || "°"))}</strong></div>
+ <div class="air-heading"><div>${name}<small>${label(d.activity || d.state)}</small></div><strong>${formatTemperature(d.current)}</strong></div>
  ${
    online
      ? `<select aria-label="Climate mode" data-mode="${d.id}">${(d.modes || []).map((m) => `<option value="${esc(m)}" ${m === d.state ? "selected" : ""}>${label(m)}</option>`).join("")}</select>
- ${editable && targets.length ? `<div class="setpoints">${targets.map(([key, title, side]) => `<button class="${esc(side)}-target" data-thermo="targets"><span>${title} to</span><strong>${degree(d[key])}</strong></button>`).join("")}</div>` : ""}
+ ${editable && targets.length ? `<div class="setpoints">${targets.map(([key, title, side]) => `<button class="${esc(side)}-target" data-thermo="targets"><span>${title} to</span><strong>${formatTemperature(d[key])}</strong></button>`).join("")}</div>` : ""}
  ${holdStatus(d)}
  ${editable && d.presets?.length ? `<button class="hold-options" data-thermo="hold">${d.timed ? "Set hold or comfort preset" : "Set hold"}</button>` : ""}`
      : ""
@@ -175,7 +175,7 @@ export function editClimate(d, name, task, send) {
  ${resume ? "<p>End this hold and return to the thermostat schedule?</p>" : ""}
  ${task === "hold" ? `<label>Hold type<select id="preset">${choice ? '<option value="">Custom temperature</option>' : ""}${options(presets)}</select></label><label hidden id="time-label">Until (thermostat time)<input type="time" id="until"></label>` : ""}
  <div id="targets" ${temps ? "" : "hidden"}>
- ${targets.map(([key, title, side]) => `<div class="adjust ${esc(side)}-target"><label>${title} to</label><div><button data-adjust="-1" aria-label="Lower ${title}">−</button><output data-key="${key}">${degree(d[key])}</output><button data-adjust="1" aria-label="Raise ${title}">+</button></div></div>`).join("")}
+ ${targets.map(([key, title, side]) => `<div class="adjust ${esc(side)}-target"><label>${title} to</label><div><button data-adjust="-1" aria-label="Lower ${title}">−</button><output data-key="${key}">${formatTemperature(d[key])}</output><button data-adjust="1" aria-label="Raise ${title}">+</button></div></div>`).join("")}
  ${d.range ? "<small>Raising heat can also raise the cool target to maintain the minimum separation.</small>" : ""}
  ${
    d.timed
@@ -224,7 +224,7 @@ export function editClimate(d, name, task, send) {
         : "";
     for (const [key, , side] of targets) {
       const out = panel.querySelector('[data-key="' + key + '"]');
-      out.textContent = degree(value[key]);
+      out.textContent = formatTemperature(value[key]);
       out.previousElementSibling.disabled = !adjustment(key, side, -1);
       out.nextElementSibling.disabled = !adjustment(key, side, 1);
     }

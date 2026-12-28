@@ -1,5 +1,5 @@
 import { esc, post } from "./account.js";
-import { coolTargetForHeat } from "./climate.js";
+import { coolTargetForHeat, formatTemperature } from "./climate.js";
 const main = document.querySelector("main");
 let showKasaNativeSchedules = false;
 const editIcon =
@@ -264,8 +264,8 @@ function startLabel(rule) {
     const { mode, heat, cool } = rule.climate;
     return [
       modeName(mode),
-      heat != null ? "Heat " + heat + "°" : "",
-      cool != null ? "Cool " + cool + "°" : "",
+      heat != null ? "Heat " + formatTemperature(heat) : "",
+      cool != null ? "Cool " + formatTemperature(cool) : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -1659,7 +1659,7 @@ export async function plans(base, home, room, selected, navigate, device) {
           const initial = Number.isFinite(original)
             ? Math.min(max, Math.max(min, Math.round(original)))
             : "";
-          return `<label> ${side === "heat" ? "Heat target" : "Cool target"} ${esc(d.unit || "")}
+          return `<label> ${side === "heat" ? "Heat target" : "Cool target"} (°)
           <input name="${side}" type="number" inputmode="numeric" step="1" min="${Number.isFinite(min) ? min : ""}" max="${Number.isFinite(max) ? max : ""}" value="${initial}" data-original="${esc(original ?? "")}" placeholder="Keep current"></label>`;
         };
         dest.innerHTML = `<label>Action<select name="mode">${options(
