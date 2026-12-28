@@ -32,6 +32,9 @@ const apkPath = "/HassBuddy.apk";
 let setup,
   expires = 0,
   images = new Map();
+const buttonEntity = /^(button|input_button)\.[a-z0-9_]+$/;
+const selectEntity = /^(select|input_select)\.[a-z0-9_]+$/;
+const actionControl = (id) => buttonEntity.test(id) || selectEntity.test(id);
 async function maps(id) {
   try {
     const [m] = await query({
@@ -123,8 +126,8 @@ async function home(freshMap = false) {
           (e) =>
             !e.hidden_by &&
             !e.disabled_by &&
-            (!e.entity_category || diagnosticSensors.has(e.entity_id)) &&
-            (ovens.has(e.entity_id) ||
+            (!e.entity_category || diagnosticSensors.has(e.entity_id) || actionControl(e.entity_id)) &&
+            (ovens.has(e.entity_id) || actionControl(e.entity_id) ||
               /^(light|switch|climate|cover|lock|fan|sensor|binary_sensor)\./.test(
                 e.entity_id,
               )) &&
@@ -157,6 +160,31 @@ async function home(freshMap = false) {
         floor: "Other",
         photo: null,
         ids: unassignedLocks,
+      });
+    }
+    const unassignedControls = entities
+      .filter((entity) =>
+        actionControl(entity.entity_id) && !entity.hidden_by && !entity.disabled_by &&
+        !areas.some((area) =>
+          area.area_id === (entity.area_id || device.get(entity.device_id)?.area_id),
+        ),
+      )
+      .map((entity) => entity.entity_id);
+    const registered = new Set(entities.map((entity) => entity.entity_id));
+    for (const { entity_id } of states) {
+      if (actionControl(entity_id) && !registered.has(entity_id)) unassignedControls.push(entity_id);
+    }
+    if (unassignedControls.length) {
+      let id = "_hassbuddy_unassigned_controls";
+      while (rooms.some((room) => room.id === id)) id += "_";
+      rooms.push({
+        id,
+        name: "Unassigned controls",
+        floorId: "_unassigned",
+        floor: "Other",
+        controlsOnly: true,
+        photo: null,
+        ids: unassignedControls,
       });
     }
     images = new Map(rooms.filter((r) => r.photo).map((r) => [r.id, r.photo]));
@@ -202,6 +230,11 @@ async function home(freshMap = false) {
             state: state(id),
             unit: a.unit_of_measurement || "",
           };
+          if (selectEntity.test(id)) {
+            info.options = Array.isArray(a.options)
+              ? a.options.filter((option) => typeof option === "string")
+              : [];
+          }
           const source = setup.scheduleSources.get(id);
           if (source) info.scheduleSource = source;
           if (setup.diagnosticSensors.has(id)) info.diagnostic = true;
@@ -332,6 +365,23 @@ async function command(
   const entryControl = screen === "family" || prefs[id]?.guestControl === true;
 
   const devices = data.rooms.flatMap((r) => r.devices);
+  if (action === "press" || action === "select") {
+    const device = devices.find((item) => item.id === id);
+    const press = action === "press";
+    if (
+      !device || device.state === "unavailable" ||
+      (press ? !buttonEntity.test(id) : !selectEntity.test(id) || !device.options.includes(value))
+    ) throw Error("Control unavailable");
+    await dispatch({
+      type: "call_service",
+      domain: id.split(".")[0],
+      service: press ? "press" : "select_option",
+      target: { entity_id: id },
+      ...(!press && { service_data: { option: value } }),
+    });
+    const name = prefs[id]?.name || device.name;
+    return press ? "Pressed " + name : "Set " + name + " to " + value;
+  }
   if (action === "lock") {
     const lock = devices.find(
       (item) => item.id === id && item.id.startsWith("lock."),

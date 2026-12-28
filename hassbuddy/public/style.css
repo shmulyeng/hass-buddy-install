@@ -1219,6 +1219,14 @@ details[open] > .disclosure::after {
   background: #cff7ec;
   color: #0d6555;
 }
+.entity-button {
+  background: #ede8ff;
+  color: #4a20a0;
+}
+.entity-select {
+  width: min(48%, 15rem);
+  min-height: 44px;
+}
 .run-action:disabled {
   opacity: 0.7;
 }

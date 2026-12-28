@@ -243,7 +243,7 @@ export function save(screen, changes) {
   try {
     for (const [id, patch] of rows) {
       if (
-        !/^(water_heater|light|switch|climate|cover|lock|fan|sensor|binary_sensor)\.[a-z0-9_]+$/.test(
+        !/^(water_heater|light|switch|climate|cover|lock|fan|sensor|binary_sensor|button|input_button|select|input_select)\.[a-z0-9_]+$/.test(
           id,
         ) &&
         !/^(scene|script)\.[a-z0-9_]+@[a-z0-9_%.-]+$/i.test(id) &&
@@ -280,7 +280,7 @@ export function save(screen, changes) {
 export function allowed(screen, prefs, id) {
   return !(
     prefs[id]?.hidden ??
-    (screen !== "family" || /^(scene|script|sensor|binary_sensor)\./.test(id))
+    (screen !== "family" || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(id))
   );
 }
 export function deviceDefaults(data, screen) {
@@ -344,7 +344,7 @@ export function project(data, screen, prefs) {
           },
         };
       })
-      .filter((r) => screen === "family" || r.devices.length),
+      .filter((r) => (screen === "family" && !r.controlsOnly) || r.devices.length),
   };
   const visibleDevices = view.rooms.flatMap((room) => room.devices);
   const sensorSources = data.rooms
@@ -417,7 +417,7 @@ db.exec(
 export function saveOrder(screen, { scope, ids }) {
   if (
     typeof scope !== "string" ||
-    !/^(floors|rooms:[^:]+|groups:[^:]+|devices:[^:]+:(lights|ovens|climate|status|switches|scenes|scripts|covers|locks))$/.test(
+    !/^(floors|rooms:[^:]+|groups:[^:]+|devices:[^:]+:(lights|ovens|climate|status|switches|scenes|scripts|covers|locks|buttons|selects))$/.test(
       scope,
     ) ||
     scope.length > 400
@@ -445,6 +445,8 @@ export function saveOrder(screen, { scope, ids }) {
 function deviceGroup(d, prefs) {
   const domain = d.id.split(".")[0];
   if (domain === "scene" || domain === "script") return domain + "s";
+  if (domain === "button" || domain === "input_button") return "buttons";
+  if (domain === "select" || domain === "input_select") return "selects";
   if (domain === "light" || prefs[d.id]?.light) return "lights";
   if (domain === "water_heater") return "ovens";
   if (domain === "climate") return "climate";
@@ -483,6 +485,8 @@ export function ordered(view, screen, prefs) {
         "ovens",
         "scenes",
         "scripts",
+        "buttons",
+        "selects",
         "climate",
         "status",
         "covers",
@@ -554,6 +558,8 @@ export function copyToGuest(
           "ovens",
           "scenes",
           "scripts",
+          "buttons",
+          "selects",
         ])
       scopes.add("devices:" + r.id + ":" + g);
   }

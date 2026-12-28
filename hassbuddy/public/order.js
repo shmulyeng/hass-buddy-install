@@ -5,6 +5,8 @@ const titles = {
   ovens: "Ovens",
   scenes: "Scenes",
   scripts: "Scripts",
+  buttons: "Buttons",
+  selects: "Selects",
   climate: "Climate",
   status: "Room status",
   covers: "Doors",
@@ -14,6 +16,8 @@ const titles = {
 export function groupFor(device, prefs) {
   const type = device.id.split(".")[0];
   if (type === "scene" || type === "script") return type + "s";
+  if (type === "button" || type === "input_button") return "buttons";
+  if (type === "select" || type === "input_select") return "selects";
   if (type === "light" || prefs[device.id]?.light) return "lights";
   if (type === "water_heater") return "ovens";
   if (type === "climate") return "climate";
@@ -258,7 +262,7 @@ export function copyDialog(
         scope === "device" ||
         !(
           prefs[d.id]?.hidden ??
-          /^(scene|script|sensor|binary_sensor)\./.test(d.id)
+          /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(d.id)
         ),
     );
     dialog.innerHTML = `<h2>Copy Family to Guest</h2>

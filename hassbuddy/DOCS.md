@@ -18,12 +18,16 @@ After signing in on Android, long-press an empty spot on your home screen and op
 
 | Widget | Default size | Controls |
 | --- | --- | --- |
-| **Quick toggle** | 1×1 | Tap the tile to toggle a light, switch, fan, or lighting group. |
-| **Device or group** | 2×1 | Shows the control, its room or floor, and its state, with a separate toggle. |
+| **Quick toggle** | 1×1 | Shows an icon and compact labels. Tap the tile to toggle a device or press a button. |
+| **Device or group** | 2×1 | Shows the device and room names with more space and a separate action icon. |
 | **Thermostat** | 3×2 | Shows the room, temperature, and mode. Use + or − to adjust the active setpoints. |
-| **Room controls** | 4×3 | Scroll through the room's visible devices and tap a light, switch, fan, or **All room lights** to toggle it. |
+| **Room controls** | 4×3 | Scroll through the room's visible devices, toggle lights and switches, and press buttons. |
 
-The launcher determines the exact dimensions and resize options. A lighting group is **On** when any member is on. Toggling it turns off the available members if any are on, and turns them on if all are off.
+Quick toggle and Device or group use lavender for on, pale blue for off, and gray with a warning icon when unavailable. The launcher determines the exact dimensions and resize options. A lighting group is **On** when any member is on. Toggling it turns off the available members if any are on, and turns them on if all are off.
+
+## Button and select entities
+
+Enable each Home Assistant button or button helper under **Devices → Buttons**. Use **Press** in the room view or in an Android widget. The **Selects** section shows Home Assistant select entities and dropdown helpers with their configured options. Controls without an assigned area appear under **Other → Unassigned controls**.
 
 ## Schedules and optional integrations
 

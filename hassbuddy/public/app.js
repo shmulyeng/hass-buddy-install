@@ -65,7 +65,7 @@ const entryControl = (d) =>
 const visible = (d) =>
   !(
     prefs[d.id]?.hidden ??
-    (screen !== "family" || /^(scene|script|sensor|binary_sensor)\./.test(d.id))
+    (screen !== "family" || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(d.id))
   );
 const lights = (r) => r.devices.filter((d) => visible(d) && light(d));
 const visibility = (d) =>
@@ -113,6 +113,30 @@ function actionGroup(r, type) {
           )
           .join("")
     : "";
+}
+function roomControls(room, type) {
+  const button = type === "button";
+  const devices = room.devices.filter((d) => visible(d) && deviceType(d) === type);
+  if (!devices.length) return "";
+  return `<h2>${button ? "Buttons" : "Selects"}</h2>` +
+    devices.map((device) => {
+      const unavailable = device.state === "unavailable";
+      let control;
+      if (button) {
+        control = `<button type="button" class="run-action entity-button" data-press="${esc(device.id)}"
+          aria-label="Press ${name(device)}" ${unavailable ? "disabled" : ""}>${unavailable ? "Unavailable" : "Press"}</button>`;
+      } else if (unavailable || !device.options?.length) {
+        control = `<small>${unavailable ? "Unavailable" : "No options available"}</small>`;
+      } else {
+        const options = device.options.map((option) =>
+          `<option value="${esc(JSON.stringify(option))}" ${option === device.state ? "selected" : ""}>${esc(option)}</option>`,
+        ).join("");
+        control = `<select class="entity-select" data-select-entity="${esc(device.id)}" aria-label="${name(device)}">
+          ${device.options.includes(device.state) ? "" : '<option value="" disabled selected>Choose an option</option>'}
+          ${options}</select>`;
+      }
+      return `<div class="line action-row" data-entity="${esc(device.id)}">${name(device)}${control}</div>`;
+    }).join("");
 }
 const roomClimates = (room) =>
   room?.devices.filter((d) => visible(d) && d.id.startsWith("climate.")) || [];
@@ -239,7 +263,7 @@ async function control(body) {
     await new Promise((resolve) => setTimeout(resolve, 900));
     await refresh(true);
     if (
-      ["run", "targets", "hold", "mode", "cover", "lock"].includes(body.action)
+      ["run", "targets", "hold", "mode", "cover", "lock", "press", "select"].includes(body.action)
     )
       status.textContent = "✓ Sent";
     return true;
@@ -400,6 +424,8 @@ function room(r) {
       : "",
     scenes: actionGroup(r, "scene"),
     scripts: actionGroup(r, "script"),
+    buttons: roomControls(r, "button"),
+    selects: roomControls(r, "select"),
     ovens: ovens.length
       ? "<h2>Ovens</h2>" +
         ovens.map((d) => ovenCard(d, prefs, screen !== "family")).join("")
@@ -454,6 +480,8 @@ const typeLabels = {
   switch: "Switches",
   scene: "Scenes",
   script: "Scripts",
+  button: "Buttons",
+  select: "Selects",
   water_heater: "Ovens",
   climate: "Climate",
   fan: "Fans",
@@ -463,7 +491,7 @@ const typeLabels = {
   binary_sensor: "Binary sensors",
 };
 const groupState = new Map();
-const deviceType = (d) => (light(d) ? "light" : d.id.split(".")[0]);
+const deviceType = (d) => (light(d) ? "light" : d.id.split(".")[0].replace(/^input_/, ""));
 function deviceSchedules(d) {
   if (!canOpenPage("plans") || !/^(light|switch|climate|cover|vacuum|scene)\./.test(d.id))
     return "";
@@ -988,6 +1016,16 @@ document.onchange = ({ target: t }) => {
       ids: t.dataset.dim.split(","),
       value: Number(t.value),
     });
+  if (t.dataset.selectEntity && t.value !== "") {
+    t.disabled = true;
+    return control({
+      action: "select",
+      id: t.dataset.selectEntity,
+      value: JSON.parse(t.value),
+    }).then((ok) => {
+      if (!ok && t.isConnected) render();
+    });
+  }
   if (t.dataset.mode) {
     t.disabled = true;
     return control({
@@ -1120,6 +1158,7 @@ document.onclick = async (e) => {
     return openRoomClimate(getThermostats, name, control);
   }
   if (d.run) return control({ action: "run", id: d.run });
+  if (d.press) return control({ action: "press", id: d.press });
   if (b.id === "copy-guest" && admin) {
     busy = true;
     try {
