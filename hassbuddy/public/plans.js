@@ -247,6 +247,7 @@ const modeName = (mode) =>
   ({
     heat_cool: "Auto · Heat & cool",
     fan_only: "Fan only",
+    keep: "Keep current",
   })[mode] || (mode ? mode[0].toUpperCase() + mode.slice(1) : "");
 const options = (entries, selected) =>
   entries
@@ -1084,7 +1085,7 @@ function sharedEditor(
     }
   };
 }
-export async function plans(base, home, room, selected, navigate, device) {
+export async function plans(base, home, room, selected, navigate, device, scheduledAreas = []) {
   const endpoint = base + "/plans";
   const container = document.createElement("section");
   main.replaceChildren(container);
@@ -1146,7 +1147,7 @@ export async function plans(base, home, room, selected, navigate, device) {
     const matches = [...roomDevices.values()].filter((d) => {
       if (kind === "power") return /^(light|switch)\./.test(d.id);
       if (kind === "cover") return d.id.startsWith("cover.") &&
-        (base === "." || home.prefs[d.id]?.guestControl) &&
+        (!base.startsWith("./guest") || home.prefs[d.id]?.guestControl) &&
         d.coverActions?.includes("open_cover");
       if (kind === "scene") return d.entity?.startsWith("scene.");
       return kind === "climate" && d.id.startsWith("climate.") && d.modes?.length;
@@ -1501,6 +1502,7 @@ export async function plans(base, home, room, selected, navigate, device) {
       name: "",
       kind: defaultKind,
       targets: selectedTarget ? [selectedTarget] : roomTargets(defaultKind),
+      ...(defaultKind === "vacuum" ? { areas: scheduledAreas } : {}),
       days: ["0", "1", "2", "3", "4", "5", "6"],
       exclude: [],
       on: true,
@@ -1620,7 +1622,7 @@ export async function plans(base, home, room, selected, navigate, device) {
             : devices.filter(
                 (d) =>
                   d.id.startsWith("cover.") &&
-                  (base === "." || home.prefs[d.id]?.guestControl) &&
+                  (!base.startsWith("./guest") || home.prefs[d.id]?.guestControl) &&
                   d.coverActions?.some((action) =>
                     ["open_cover", "close_cover"].includes(action),
                   ),
@@ -1662,8 +1664,8 @@ export async function plans(base, home, room, selected, navigate, device) {
           return `<label> ${side === "heat" ? "Heat target" : "Cool target"} (°)
           <input name="${side}" type="number" inputmode="numeric" step="1" min="${Number.isFinite(min) ? min : ""}" max="${Number.isFinite(max) ? max : ""}" value="${initial}" data-original="${esc(original ?? "")}" placeholder="Keep current"></label>`;
         };
-        dest.innerHTML = `<label>Action<select name="mode">${options(
-          d.modes.map((mode) => [mode, modeName(mode)]),
+        dest.innerHTML = `<label>Mode<select name="mode">${options(
+          [...d.modes, "keep"].map((mode) => [mode, modeName(mode)]),
           settings.mode || d.state,
         )}</select></label>
           <div class="scheduled-setpoints">${targetInput("heat")}${targetInput("cool")}</div>`;
@@ -1799,9 +1801,11 @@ export async function plans(base, home, room, selected, navigate, device) {
         );
         const mode = form.elements.mode.value;
         for (const side of ["heat", "cool"]) {
+          const single = d.supportsTemperature && d.modes.includes(side);
+          const range = d.supportsRange && d.modes.includes("heat_cool");
           const show =
-            (mode === side && d.supportsTemperature) ||
-            (mode === "heat_cool" && d.supportsRange);
+            (single && (mode === side || mode === "keep")) ||
+            (range && (mode === "heat_cool" || mode === "keep"));
           form.elements[side].parentElement.hidden = !show;
           form.elements[side].disabled = !show;
         }

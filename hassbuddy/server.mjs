@@ -1,7 +1,7 @@
 import { climateCommand, climateInfo, holdDetails } from "./climate.mjs";
 import { discoverOvens, ovenInfo, ovenCommand } from "./ovens.mjs";
 import { list, edit, markOverride, scheduleCounts, scheduleInstances } from "./plans.mjs";
-import { access, session, report, log, setupNeeded } from "./auth.mjs";
+import { access, session, report, log, setupNeeded, familyProfiles } from "./auth.mjs";
 import {
   save,
   preferences,
@@ -19,6 +19,8 @@ import {
   guestProfiles,
   guestProfile,
   guestHiddenTabs,
+  familyScreen, isGuestScreen, resolvedLayout, prepareFamilyLayout, copyLayout,
+  saveLayoutName, layoutNames, roomVacuum, roomVacuumSettings, saveRoomVacuum,
 } from "./screens.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -309,6 +311,9 @@ async function home(freshMap = false) {
           progress: value("cleaning_progress"),
           battery: value("battery"),
           map: map?.name,
+          mapKey: map?.flag,
+          mapEntity: sensors.find(x => x.endsWith("_selected_map")),
+          mapSelection: selected,
           rooms: map?.rooms || {},
           areaSegments: await areaSegments(id, map),
           image: !!image,
@@ -360,16 +365,20 @@ async function command(
       !header.cleanAreas.length
     )
       throw Error("Floor cleaning unavailable");
+    const overrides = header.cleanAreas.some(id => robot.cleanRooms?.[id]?.override);
     await dispatch({
       type: "call_service",
       domain: "vacuum",
-      service: "clean_area",
+      service: overrides ? "send_command" : "clean_area",
       target: { entity_id: robot.id },
-      service_data: { cleaning_area_id: header.cleanAreas },
+      service_data: overrides ? {
+        command: "app_segment_clean",
+        params: [{ segments: [...new Set(header.cleanAreas.flatMap(id => robot.areaSegments[id]))], repeat: 1 }],
+      } : { cleaning_area_id: header.cleanAreas },
     });
     return "Started cleaning " + room.floor;
   }
-  const entryControl = screen === "family" || prefs[id]?.guestControl === true;
+  const entryControl = !isGuestScreen(screen) || prefs[id]?.guestControl === true;
 
   const devices = data.rooms.flatMap((r) => r.devices);
   if (action === "press" || action === "select") {
@@ -581,24 +590,27 @@ function serve(ingress) {
           apkUrl: (process.env.PUBLIC_ORIGIN || ".") + apkPath,
           setup: setupNeeded(),
           remote: !!process.env.PUBLIC_ORIGIN,
-          ...(user?.role === "admin" ? { guestProfiles: guestProfiles() } : {}),
+          ...(user?.role === "admin" ? { guestProfiles: guestProfiles(), familyProfiles: familyProfiles() } : {}),
         });
-      const profileRoute = req.url.match(/^\/(guest(?:-[a-f0-9]{16})?)(\/.*)$/);
+      const profileRoute = req.url.match(/^\/(guest(?:-[a-f0-9]{16})?|family-[a-zA-Z0-9_-]{2,224})(\/.*)$/);
       const requested = profileRoute?.[1];
+      const layoutProfile = id => id === "family" ? { id, name: "Family default" } :
+        isGuestScreen(id) ? guestProfile(id) : familyProfiles().find(p => p.id === id);
       if (
         requested &&
-        (!guestProfile(requested) ||
+        (!layoutProfile(requested) ||
           (user?.role !== "admin" && user?.profile !== requested))
       ) {
         return res.writeHead(user ? 403 : 401).end();
       }
-      const screen =
-        user?.role === "guest" ? user.profile : requested || "family";
-      const guest = screen !== "family";
+      const targetScreen = user?.role === "guest" ? user.profile :
+        user?.role === "family" ? familyScreen(user.name) : requested || "family";
+      const screen = resolvedLayout(targetScreen);
+      const guest = isGuestScreen(screen);
       const requestPath = profileRoute?.[2] || req.url;
       const roomScheduleCounts = req.method === "GET" && requestPath === "/home?counts=1";
       const path = roomScheduleCounts ? "/home" : requestPath;
-      const hiddenTabs = guest ? guestHiddenTabs(screen) : [];
+      const hiddenTabs = guest ? guestHiddenTabs(screen) : user?.hiddenTabs ?? [];
       if (path === "/plans" && hiddenTabs.includes("plans"))
         return res.writeHead(403).end();
       if (
@@ -657,7 +669,7 @@ function serve(ingress) {
           const d = view.rooms
             .flatMap((r) => r.devices)
             .find((d) => d.id === input.id);
-          const cmd = ovenCommand(d, input, screen, setup.ovens.get(input.id));
+          const cmd = ovenCommand(d, input, "family", setup.ovens.get(input.id));
           await dispatch(cmd);
           log(
             user,
@@ -682,6 +694,12 @@ function serve(ingress) {
                   " · " +
                   (input.id || input.ids?.join(", ") || ""),
           );
+        } else if (path === "/copy-layout") {
+          if (user?.role !== "admin" || typeof input.destination !== "string") throw Error();
+          const destination = layoutProfile(input.destination);
+          if (!destination || destination.id === targetScreen) throw Error();
+          copyLayout(await home(),targetScreen,destination.id,input);
+          log(user, "Copied " + layoutProfile(targetScreen).name + " layout to " + destination.name, "admin");
         } else if (path === "/copy-to-guest") {
           if (user?.role !== "admin") throw Error();
           const copied = copyToGuest(await home(), input);
@@ -693,12 +711,14 @@ function serve(ingress) {
           );
         } else if (path === "/order") {
           if (user?.role !== "admin") throw Error();
-          saveOrder(screen, input);
+          prepareFamilyLayout(targetScreen);
+          saveOrder(targetScreen, input);
           log(user, "Reordered " + screen + " · " + input.scope, "admin");
         } else if (path === "/layout-visibility") {
           if (user?.role !== "admin") throw Error();
           const { rooms } = await home();
-          saveLayoutVisibility(screen, rooms, input);
+          prepareFamilyLayout(targetScreen);
+          saveLayoutVisibility(targetScreen, rooms, input);
           log(
             user,
             `${input.hidden ? "Hid" : "Showed"} ${input.kind} ${input.id} on ${screen}`,
@@ -707,16 +727,32 @@ function serve(ingress) {
         } else if (path === "/floor-controls") {
           if (user?.role !== "admin") throw Error();
           const raw = await home();
-          saveFloorControl(screen, raw, input);
+          prepareFamilyLayout(targetScreen);
+          saveFloorControl(targetScreen, raw, input);
           log(
             user,
             "Edited floor controls for " +
               raw.rooms.find((r) => r.floorId === input.floor).floor,
             "admin",
           );
+        } else if (path === "/layout-name" || path === "/room-vacuum") {
+          if (user?.role !== "admin") throw Error();
+          const raw = await home();
+          prepareFamilyLayout(targetScreen);
+          if (path === "/layout-name") saveLayoutName(targetScreen,raw.rooms,input);
+          else saveRoomVacuum(targetScreen,raw,input);
+          log(user, "Edited " + (path === "/layout-name" ? "layout name" : "room vacuum") + " on " + targetScreen, "admin");
         } else if (path === "/preferences") {
           if (user?.role !== "admin") throw Error();
-          save(screen, input);
+          const raw = Object.values(input).some(patch => typeof patch?.hidden === "boolean") ? await home() : undefined;
+          prepareFamilyLayout(targetScreen);
+          const controls = raw && floorControls(targetScreen);
+          const vacuum = raw && roomVacuumSettings(targetScreen);
+          const currentPrefs = raw && preferences(targetScreen);
+          const vacuumRooms = raw && new Set(raw.rooms.filter(r => roomVacuum(r,
+            raw.robots.find(v => v.id === controls[r.floorId]?.vacuum && allowed(targetScreen,currentPrefs,v.id)),
+            vacuum[r.id])?.visible).map(r => r.id));
+          save(targetScreen, input, raw?.rooms, vacuumRooms);
           const updates = Object.entries(input).filter(
             ([, patch]) => typeof patch?.guestControl === "boolean",
           );
@@ -764,7 +800,12 @@ function serve(ingress) {
         const raw = await home(),
           prefs = preferences(screen);
         const editor = path === "/editor";
-        const view = editor ? deviceDefaults(raw, screen) : project(raw, screen, prefs);
+        const controls = editor && floorControls(screen);
+        const view = editor ? deviceDefaults({
+          ...raw, rooms: raw.rooms.map(r => ({
+            ...r, vacuum: raw.robots.some(robot => robot.id === controls[r.floorId]?.vacuum),
+          })),
+        }, screen) : project(raw, screen, prefs);
         const counts = (editor || roomScheduleCounts) && !hiddenTabs.includes("plans")
           ? await scheduleCounts(editor ? project(raw, screen, prefs) : view, !guest && user.role === "admin")
           : undefined;
@@ -774,7 +815,9 @@ function serve(ingress) {
             ...(editor
               ? {
                   layoutHidden: layoutVisibility(screen, raw.rooms),
-                  floorControls: floorControls(screen),
+                  floorControls: controls,
+                  layoutNames: layoutNames(screen),
+                  roomVacuum: roomVacuumSettings(screen),
                 }
               : {}),
             prefs:

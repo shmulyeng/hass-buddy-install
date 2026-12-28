@@ -1823,6 +1823,121 @@ html {
   font-weight: 700;
   color: #305da4;
 }
+.device-editor {
+  display: grid;
+  gap: 10px;
+}
+.editor-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.editor-select > label {
+  flex: 0 0 3.4em;
+  font-weight: 600;
+}
+.editor-row > select,
+.editor-row > input,
+.editor-row > span:first-child,
+.editor-row > .editor-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.editor-row > select,
+.editor-row > input,
+.editor-heading {
+  text-overflow: ellipsis;
+}
+.editor-header,
+.editor-section > details {
+  border-radius: 16px;
+  background: var(--card, #fff);
+  padding: 5px 8px;
+}
+.editor-row .editor-heading {
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+}
+.editor-section {
+  position: relative;
+  margin-block: 8px;
+}
+.editor-section > details > summary {
+  padding-inline-end: 76px;
+}
+.editor-section > .editor-icon,
+.editor-section-actions {
+  position: absolute;
+  inset: 5px 8px auto auto;
+}
+.editor-section-actions {
+  display: flex;
+  gap: 4px;
+}
+.editor-icon,
+.eye-control {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  width: 34px;
+  min-height: 38px;
+  flex: 0 0 34px;
+}
+.editor-icon svg,
+.eye-control svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+.eye-control {
+  position: relative;
+  cursor: pointer;
+}
+.eye-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.eye-control span {
+  display: grid;
+  place-items: center;
+  color: #596273;
+}
+.eye-control input:checked + span {
+  color: #5732a8;
+}
+.eye-control input:not(:checked) + span svg:first-child,
+.eye-control input:checked + span svg:last-child {
+  display: none;
+}
+.eye-control input:focus-visible + span {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+.eye-control input:disabled + span {
+  opacity: .45;
+}
+.device-editor .device-schedule-link {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+.device-editor .floor-settings .editor-row {
+  display: flex;
+  margin-block: 5px;
+}
+.device-editor .editor-section .device {
+  margin-top: 6px;
+}
 .floor-settings label {
   display: block;
   margin: 10px 0;

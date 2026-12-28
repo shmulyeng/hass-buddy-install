@@ -5,6 +5,9 @@ import {
   createGuestProfile,
   guestHiddenTabs,
   saveGuestTabs,
+  optionalTabs,
+  familyScreen,
+  deleteFamilyLayout,
 } from "./screens.mjs";
 import {
   randomBytes,
@@ -20,6 +23,7 @@ CREATE TABLE IF NOT EXISTS invitations(id INTEGER PRIMARY KEY AUTOINCREMENT, nam
 CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT, name TEXT, role TEXT, expires INTEGER, invite INTEGER);
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, actor TEXT, message TEXT);
 CREATE TABLE IF NOT EXISTS impersonations(session_id INTEGER PRIMARY KEY, target TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS family_tab_settings(name TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE, hidden TEXT NOT NULL);
 `);
 if (
   !db
@@ -76,6 +80,11 @@ if (!db.prepare("PRAGMA table_info(invitations)").all().some(
   db.exec("ALTER TABLE invitations ADD COLUMN first_use_duration INTEGER");
 }
 const all = (q) => db.prepare(q).all();
+const familyHiddenTabs = (name) =>
+  JSON.parse(one("SELECT hidden FROM family_tab_settings WHERE name=?", name)?.hidden ?? "[]");
+export const familyProfiles = () =>
+  all("SELECT name FROM users WHERE role='family' ORDER BY name COLLATE NOCASE")
+    .map(({name}) => ({id:familyScreen(name),name,hiddenTabs:familyHiddenTabs(name)}));
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 const token = () => randomBytes(32).toString("hex");
 const day = 86400000;
@@ -142,6 +151,8 @@ export function session(req) {
     };
   }
   delete owner.invite;
+  if (owner.role === "family")
+    return { ...owner, hiddenTabs: familyHiddenTabs(owner.name) };
   const view = one(
     "SELECT target,expires FROM impersonations WHERE session_id=?",
     owner.id,
@@ -162,6 +173,7 @@ export function session(req) {
   return {
     ...owner,
     ...target,
+    hiddenTabs: familyHiddenTabs(target.name),
     impersonator: owner.name,
     expires: Math.min(view.expires, owner.expires),
   };
@@ -387,6 +399,20 @@ export function access(user, path, body, res) {
       log(user, "Updated tabs for " + guestProfile(body.profile).name, "admin");
       return {};
     }
+    if (path === "/family-tabs") {
+      if (typeof name !== "string" ||
+          !one("SELECT 1 FROM users WHERE name=? AND role='family'", name) ||
+          !Array.isArray(body.hidden) ||
+          !body.hidden.every((tab) => optionalTabs.includes(tab)))
+        throw Error();
+      run(
+        "INSERT INTO family_tab_settings(name,hidden) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET hidden=excluded.hidden",
+        name,
+        JSON.stringify(optionalTabs.filter((tab) => body.hidden.includes(tab))),
+      );
+      log(user, "Updated tabs for " + name, "admin");
+      return {};
+    }
     if (path === "/delete-guest-profile") {
       const profile = guestProfile(body.profile);
       if (!profile || body.confirmed !== true) throw Error();
@@ -400,6 +426,8 @@ export function access(user, path, body, res) {
         run("DELETE FROM preferences WHERE screen=?", profile.id);
         run("DELETE FROM layout_order WHERE screen=?", profile.id);
         run("DELETE FROM floor_controls WHERE screen=?", profile.id);
+        run("DELETE FROM layout_names WHERE screen=?", profile.id);
+        run("DELETE FROM room_vacuum WHERE screen=?", profile.id);
         run("DELETE FROM layout_hidden WHERE screen=?", profile.id);
         run("DELETE FROM guest_hidden_tabs WHERE profile=?", profile.id);
         run("DELETE FROM guest_profiles WHERE id=?", profile.id);
@@ -430,7 +458,31 @@ export function access(user, path, body, res) {
         )
           throw Error();
         run("DELETE FROM sessions WHERE name=? AND role='family'", name);
+        run("DELETE FROM family_tab_settings WHERE name=?", name);
+        deleteFamilyLayout(name);
         log(user, "Promoted " + name + " to administrator", "admin");
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      return {};
+    }
+    if (path === "/delete-family") {
+      if (typeof name !== "string") throw Error();
+      verifyAdmin(user.name, body.adminPassword);
+      db.exec("BEGIN");
+      try {
+        if (!run("DELETE FROM users WHERE name=? AND role='family'", name).changes)
+          throw Error();
+        run(
+          "DELETE FROM sessions WHERE (name=? AND role='family') OR id IN (SELECT session_id FROM impersonations WHERE target=?)",
+          name,
+          name,
+        );
+        run("DELETE FROM impersonations WHERE target=?", name);
+        deleteFamilyLayout(name);
+        log(user, "Deleted Family account " + name, "admin");
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
@@ -574,7 +626,10 @@ export function access(user, path, body, res) {
 }
 export function report() {
   return {
-    users: all("SELECT name,role FROM users ORDER BY role,name COLLATE NOCASE"),
+    users: all("SELECT name,role FROM users ORDER BY role,name COLLATE NOCASE")
+      .map((user) => user.role === "family"
+        ? { ...user, hiddenTabs: familyHiddenTabs(user.name) }
+        : user),
     history: all(
       "SELECT * FROM history WHERE id IN (SELECT id FROM history WHERE category='activity' ORDER BY id DESC LIMIT 100) OR id IN (SELECT id FROM history WHERE category='admin' ORDER BY id DESC LIMIT 100) ORDER BY id DESC",
     ),

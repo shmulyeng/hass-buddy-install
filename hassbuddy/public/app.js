@@ -1,8 +1,8 @@
 import { climate, editClimate, formatTemperature, openRoomClimate } from "./climate.js";
 import { ovenCard, openOven } from "./oven.js";
-import { arrange, copyDialog } from "./order.js";
+import { arrange, copyLayoutDialog, groupFor, titles } from "./order.js";
 import { plans } from "./plans.js";
-import { identify, invitationCode, account } from "./account.js";
+import { identify, invitationCode, account, post } from "./account.js";
 window.addEventListener("hashchange", () => {
   if (invitationCode()) location.reload();
 });
@@ -21,18 +21,21 @@ let data,
   pullRefreshing = false;
 
 const guestProfiles = user?.guestProfiles || [];
-let previewProfile = guestProfiles[0]?.id;
+const profiles = [{ id: "family", name: "Family default" },
+  ...(user?.familyProfiles || []).map(profile => ({ ...profile, name: "Family · " + profile.name })),
+  ...guestProfiles];
+const guestScreen = (profile = screen) => profile.startsWith("guest");
 let screen = user?.role === "guest" ? user.profile : "family",
   prefs = {},
   saving = Promise.resolve(),
   version = 0;
 const base = () => (screen === "family" ? "." : "./" + screen);
 const profileLabel = () =>
-  guestProfiles.find((profile) => profile.id === screen)?.name || "Guest";
+  profiles.find((profile) => profile.id === screen)?.name || "Guest";
 const hiddenTabs = (profile = screen) =>
-  user?.role === "guest"
+  user?.role === "guest" || user?.role === "family"
     ? user.hiddenTabs || []
-    : guestProfiles.find((item) => item.id === profile)?.hiddenTabs || [];
+    : profiles.find((item) => item.id === profile)?.hiddenTabs || [];
 const canOpenPage = (target, profile = screen) =>
   (target !== "settings" || admin) && !hiddenTabs(profile).includes(target);
 async function persist(url, changes) {
@@ -44,13 +47,6 @@ async function persist(url, changes) {
   });
   if (!response.ok) throw Error();
 }
-function deviceScreenPicker() {
-  if (!guestProfiles.length) return "";
-  return `<div class="device-screen-picker"><label>Screen<select id="device-screen-picker">
-    <option value="family" ${screen === "family" ? "selected" : ""}>Family</option>
-    ${guestProfiles.map((profile) => `<option value="${esc(profile.id)}" ${profile.id === screen ? "selected" : ""}>${esc(profile.name)}</option>`).join("")}
-  </select></label>${screen !== "family" ? '<button class="preview-profile" data-page="home">Preview</button>' : ""}</div>`;
-}
 
 const esc = (s) =>
   String(s)
@@ -61,15 +57,27 @@ const title = (s) => esc(s.charAt(0).toUpperCase() + s.slice(1));
 const name = (d) => esc(prefs[d.id]?.name || d.name);
 const light = (d) => d.id.startsWith("light.") || prefs[d.id]?.light;
 const entryControl = (d) =>
-  screen === "family" || prefs[d.id]?.guestControl === true;
+  !guestScreen() || prefs[d.id]?.guestControl === true;
 const visible = (d) =>
   !(
     prefs[d.id]?.hidden ??
-    (screen !== "family" || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(d.id))
+    (guestScreen() || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(d.id))
   );
 const lights = (r) => r.devices.filter((d) => visible(d) && light(d));
-const visibility = (d) =>
-  `<label class="visibility"><input role="switch" type="checkbox" data-visible="${d.id}" aria-label="Show ${name(d)}" ${visible(d) ? "checked" : ""}><span></span></label>`;
+const editorIcons = {
+  eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+  hidden: '<path d="M3 3l18 18M9.5 6.3A12 12 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3 3.2M6.1 7.8A18 18 0 0 0 2 12s4 6 10 6a10 10 0 0 0 4-.8"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  reorder: '<path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>',
+  edit: '<path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/>',
+  open: '<path d="M11 5H5v14h14v-6M13 5h6v6m0-6-9 9"/>',
+};
+const editorIcon = (key) => `<svg aria-hidden="true" viewBox="0 0 24 24">${editorIcons[key]}</svg>`;
+const iconButton = (key, label, attributes) =>
+  `<button type="button" class="editor-icon" aria-label="${esc(label)}" title="${esc(label)}" ${attributes}>${editorIcon(key)}</button>`;
+const eyeControl = (label, shown, attributes, disabled = false) =>
+  `<label class="eye-control" title="Show ${label}"><input type="checkbox" role="switch" aria-label="Show ${label}" ${shown ? "checked" : ""} ${disabled ? "disabled" : ""} ${attributes}><span>${editorIcon("eye")}${editorIcon("hidden")}</span></label>`;
+const visibility = (d) => eyeControl(name(d), visible(d), `data-visible="${esc(d.id)}"`);
 const usable = (d) => ["on", "off"].includes(d.state);
 function switchButton(d) {
   const on = d.state === "on";
@@ -141,7 +149,8 @@ function roomControls(room, type) {
 const roomClimates = (room) =>
   room?.devices.filter((d) => visible(d) && d.id.startsWith("climate.")) || [];
 function roomImage(r, detail = false) {
-  const vacuum = data.robots.find(visible);
+  const vacuum = data.robots.find(v => visible(v) &&
+    (r.vacuum ? v.id === r.vacuum.id : v.areaSegments?.[r.id]?.length));
   const segments = vacuum?.areaSegments?.[r.id];
   const ready = ["idle", "docked"].includes(vacuum?.state);
   const label = esc(r.name);
@@ -149,7 +158,7 @@ function roomImage(r, detail = false) {
     ? `<span class="room-temp">${formatTemperature(r.temperature.value)}</span>`
     : "";
   const clean = segments?.length
-    ? `<button class="vacuum-shortcut" data-action="clean" data-segment="${segments.join(",")}" data-clean-area="${esc(r.id)}" aria-label="Clean ${label}" title="${ready ? "Clean " + label : "Vacuum unavailable"}" ${ready ? "" : "disabled"}>
+    ? `<button class="vacuum-shortcut" data-action="clean" data-vacuum="${esc(vacuum.id)}" data-segment="${segments.join(",")}" data-clean-area="${esc(r.id)}" aria-label="Clean ${label}" title="${ready ? "Clean " + label : "Vacuum unavailable"}" ${ready ? "" : "disabled"}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9" r="2.5"/><path d="M5 14h14M10 17h4" stroke-linecap="round"/></svg></button>`
     : "";
   const thermostat = roomClimates(r).length
@@ -213,18 +222,19 @@ function floorActions(id, label) {
       )
     : "";
   return temp || thermostat || lights || vacuum
-    ? `<div class="floor-actions">${temp}${thermostat}${vacuum}${lights}</div>`
+    ? `<div class="floor-actions">${temp}${thermostat}${vacuum}${robot && controls.cleanAreas.length ? deviceSchedules(robot, controls.cleanAreas) : ""}${lights}</div>`
     : "";
 }
 function home() {
   const floors = Array.from(new Map(data.rooms.map((r) => [r.floorId, r.floor])));
   return (
-    (screen !== "family"
+    (guestScreen()
       ? "<h1>Guest home</h1>" +
         (admin
           ? `<div class="guest-preview-note"><small>Previewing ${esc(profileLabel())} · Live controls</small><button id="exit-guest-preview">Exit preview</button></div>`
           : "")
-      : "<h1>My home</h1>") +
+      : "<h1>My home</h1>" +
+        (admin && screen !== "family" ? `<div class="guest-preview-note"><small>Previewing ${esc(profileLabel())} · Live controls</small><button id="exit-guest-preview">Exit preview</button></div>` : "")) +
     (data.rooms.length
       ? ""
       : guest
@@ -418,7 +428,9 @@ function room(r) {
   const ovens = r.devices.filter(
     (d) => d.id.startsWith("water_heater.") && visible(d),
   );
+  const vacuum = data.robots.find(v => v.id === r.vacuum?.id);
   const parts = {
+    vacuum: vacuum ? `<h2>Vacuum</h2><div class="line">${name(vacuum)}${deviceSchedules(vacuum, [r.id])}</div>` : "",
     locks: locks.length ? "<h2>Locks</h2>" + locks.map(lockCard).join("") : "",
     covers: covers.length
       ? "<h2>Doors</h2>" + covers.map((d) => coverCard(d) + deviceSchedules(d)).join("")
@@ -429,7 +441,7 @@ function room(r) {
     selects: roomControls(r, "select"),
     ovens: ovens.length
       ? "<h2>Ovens</h2>" +
-        ovens.map((d) => ovenCard(d, prefs, screen !== "family")).join("")
+        ovens.map((d) => ovenCard(d, prefs, guestScreen())).join("")
       : "",
     lights:
       `<h2>Lights</h2>` +
@@ -501,14 +513,58 @@ const typeLabels = {
 };
 const groupState = new Map();
 const deviceType = (d) => (light(d) ? "light" : d.id.split(".")[0].replace(/^input_/, ""));
-function deviceSchedules(d) {
+function deviceSchedules(d, rooms = []) {
   if (!canOpenPage("plans") || !/^(light|switch|climate|cover|vacuum|scene)\./.test(d.id))
     return "";
   const params = new URLSearchParams({ device: d.id });
   if (admin && screen !== "family") params.set("screen", screen);
+  if (rooms.length) {
+    params.set("edit", "new");
+    for (const room of rooms) params.append("area", room);
+  }
   const count = data.scheduleCounts?.[d.scheduleSource || d.id];
   const label = "Schedules for " + name(d) + (count ? ` (${count})` : "");
   return `<a class="device-schedule-link" href="#/schedules?${esc(params.toString())}" data-schedule-device="${esc(d.id)}" aria-label="${label}" title="${label}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4ZM4 10h16M8 3v4m8-4v4M9 15l2 2 4-4" /></svg>${count ? `<span class="device-schedule-count" aria-hidden="true">${count}</span>` : ""}</a>`;
+}
+const editorOpen = new Map();
+let filterDevices = "";
+const copyButton = (scope, label, room, extra = "") =>
+  profiles.length > 1 ? iconButton("copy", "Copy " + label + " to another user",
+    `data-copy-scope="${scope}" data-copy-room="${esc(room?.id || "")}" ${extra}`) : "";
+function selectedFloorVacuum(floor) {
+  return data.robots.find(v => v.id === data.floorControls?.[floor]?.vacuum);
+}
+function editorVacuum(room) {
+  const robot = selectedFloorVacuum(room.floorId);
+  if (!robot) return;
+  const config = data.roomVacuum?.[room.id];
+  const segment = config?.id === robot.id && config.map === robot.mapKey &&
+    Object.hasOwn(robot.rooms, config.segment) ? config.segment : "";
+  const segments = segment !== "" ? [segment] : robot.areaSegments?.[room.id] || [];
+  return { robot, segment, segments, shown: segments.length > 0 && config?.hidden !== true };
+}
+function vacuumEditor(room, setup) {
+  if (!setup) return "";
+  const { robot, segment, segments, shown } = setup;
+  const mapped = (robot.areaSegments?.[room.id] || []).map(id => robot.rooms[id] || id).join(", ");
+  return `<div class="editor-section"><details data-type="vacuum" ${groupState.get("vacuum") ?? true ? "open" : ""}>
+      <summary class="disclosure">Vacuum · ${name(robot)}</summary>
+      <div class="editor-row"><label for="vacuum-room">Vacuum room</label><select id="vacuum-room" data-vacuum-room="${esc(room.id)}">
+        <option value="">${mapped ? "Mapped · " + esc(mapped) : "No room mapped"}</option>
+        ${Object.entries(robot.rooms).map(([id, label]) => `<option value="${esc(id)}" ${String(segment) === id ? "selected" : ""}>${esc(label)}</option>`).join("")}
+      </select>
+      ${eyeControl("vacuum room", shown, `data-vacuum-visible="${esc(room.id)}"`, !segments.length)}
+      ${shown && visible(robot) ? deviceSchedules(robot, [room.id]) : ""}
+      </div></details>${copyButton("group", "vacuum settings", room, 'data-copy-group="vacuum"')}</div>`;
+}
+function editorHeader(kind, id, label, hidden, actions, content) {
+  const key = screen + ":" + kind + ":" + id;
+  const expanded = editorOpen.get(key) ?? false;
+  return `<section class="editor-header"><div class="editor-row">
+    <button type="button" class="disclosure editor-heading" aria-expanded="${expanded}" aria-controls="editor-${kind}" data-editor-header="${esc(key)}">${esc(label)}</button>
+    ${iconButton("edit", "Rename " + kind, `data-layout-name="${kind}" data-layout-id="${esc(id)}"`)}
+    ${eyeControl(esc(kind + " · " + label), !hidden, `data-layout-kind="${kind}" data-layout-id="${esc(id)}"`)}
+    ${actions}</div><div id="editor-${kind}" ${expanded ? "" : "hidden"}>${content}</div></section>`;
 }
 function deviceCard(d) {
   const option = d.entity
@@ -517,25 +573,32 @@ function deviceCard(d) {
       ? `<label><input type="checkbox" data-light="${d.id}" ${light(d) ? "checked" : ""}> Treat as light</label>`
       : "";
   const guestControl =
-    screen !== "family" && /^(lock|cover)\./.test(d.id)
+    guestScreen() && /^(lock|cover)\./.test(d.id)
       ? `<label><input type="checkbox" data-guest-control="${esc(d.id)}" ${prefs[d.id]?.guestControl ? "checked" : ""} ${visible(d) ? "" : "disabled"}> Allow guest control</label>`
       : "";
-  return `<div class="device"><div class="device-name"><input aria-label="Friendly name" data-name="${d.id}" placeholder="${esc(d.name)}" value="${esc(prefs[d.id]?.name || "")}">${visibility(d)}</div>
-    <small>${esc(d.entity || d.id)}${d.diagnostic ? " · Diagnostic" : ""}${d.state === "unavailable" ? " · Unavailable" : ""}</small>${option}${guestControl}${visible(d) ? deviceSchedules(d) : ""}</div>`;
+  return `<div class="device"><div class="device-name editor-row"><input aria-label="Friendly name" data-name="${d.id}" placeholder="${esc(d.name)}" value="${esc(prefs[d.id]?.name || "")}">${visibility(d)}
+    ${copyButton("device", "device", data.rooms.find(r => r.id === area), `data-copy-device="${esc(d.id)}"`)}
+    ${visible(d) ? deviceSchedules(d) : ""}</div>
+    <small>${esc(d.entity || d.id)}${d.diagnostic ? " · Diagnostic" : ""}${d.state === "unavailable" ? " · Unavailable" : ""}</small>${option}${guestControl}</div>`;
 }
 function deviceGroups(r) {
-  return Object.entries(typeLabels)
-    .map(([type, label]) => {
-      const items = r.devices
-        .filter((d) => deviceType(d) === type)
-        .sort((a, b) => Number(visible(b)) - Number(visible(a)));
+  const vacuum = editorVacuum(r);
+  const groups = r.groups.includes("vacuum") ? r.groups : r.groups.concat(vacuum ? ["vacuum"] : []);
+  return groups
+    .map((group) => {
+      if (group === "vacuum") return vacuumEditor(r, vacuum);
+      const items = r.devices.filter(d => groupFor(d, prefs) === group);
       if (!items.length) return "";
+      const type = deviceType(items[0]);
+      const label = titles[group];
       const expanded =
         groupState.get(type) ?? ["light", "switch"].includes(type);
       const hint = items[0].entity
-        ? `<small>Choose ${label.toLowerCase()} for ${esc(r.name)}. Pinning also makes the action visible. ${type === "script" ? "Scripts run without inputs." : ""} ${screen !== "family" ? "Guests can run the entire action, including changes to hidden devices." : ""}</small>`
+        ? `<small>Pinning also makes the action visible. ${type === "script" ? "Scripts run without inputs." : ""} ${guestScreen() ? "Guests can run the entire action, including changes to hidden devices." : ""}</small>`
         : "";
-      return `<details class="device-type" data-type="${type}" ${expanded ? "open" : ""}><summary class="disclosure">${label}</summary>${hint}${items.map(deviceCard).join("")}</details>`;
+      return `<div class="editor-section"><details class="device-type" data-type="${type}" ${expanded ? "open" : ""}><summary class="disclosure">${label}</summary>${hint}${items.map(deviceCard).join("")}</details>
+        <div class="editor-section-actions">${items.length > 1 ? iconButton("reorder", "Reorder " + label, `data-editor-order="devices" data-order-group="${group}"`) : ""}
+        ${copyButton("group", label, r, `data-copy-group="${group}"`)}</div></div>`;
     })
     .join("");
 }
@@ -548,7 +611,7 @@ main.addEventListener(
   },
   true,
 );
-function floorControlSettings(floor, label) {
+function floorControlSettings(floor) {
   const selected = data.floorControls?.[floor] || {};
   const choices = data.rooms.flatMap((room) =>
     room.devices.map((d) => ({
@@ -557,8 +620,8 @@ function floorControlSettings(floor, label) {
     })),
   );
   const picker = (key, title, devices) =>
-    `<label>${title}<select data-floor-setting="${key}" data-floor-id="${esc(floor)}"><option value="">None</option>${devices.map((d) => `<option value="${esc(d.id)}" ${d.id === selected[key] ? "selected" : ""}>${esc(d.label || prefs[d.id]?.name || d.name)}</option>`).join("")}</select></label>`;
-  return `<details class="floor-settings"><summary class="disclosure">Floor header · ${esc(label)}</summary>
+    `<div class="editor-row"><label for="floor-${key}">${title}</label><select id="floor-${key}" data-floor-setting="${key}" data-floor-id="${esc(floor)}"><option value="">None</option>${devices.map((d) => `<option value="${esc(d.id)}" ${d.id === selected[key] ? "selected" : ""}>${esc(d.label || prefs[d.id]?.name || d.name)}</option>`).join("")}</select></div>`;
+  return `<div class="floor-settings">
     ${picker(
       "thermostat",
       "Floor thermostat",
@@ -571,27 +634,36 @@ function floorControlSettings(floor, label) {
     )}
     ${picker("vacuum", "Floor vacuum", data.robots)}
     <label class="floor-light-option"><input type="checkbox" data-floor-setting="lightsOff" data-floor-id="${esc(floor)}" ${selected.lightsOff ? "checked" : ""}> Show an all-lights-off button</label>
-    <small>The vacuum cleans mapped rooms shown on this screen. Guest devices must be shared with the profile.</small>
-    </details>`;
+    </div>`;
 }
 function settings(r) {
   const hidden = data.layoutHidden;
   const roomHidden = hidden.rooms.includes(r.id);
   const floorHidden = hidden.floors.includes(r.floorId);
   const originRoom = data.rooms.find((room) => room.id === configurationRoom);
-  return (
-    `${originRoom ? `<button id="back-to-room">‹ Back to ${esc(originRoom.name)}</button>` : ""}<h1>Devices</h1>${deviceScreenPicker()}<button id="arrange">↕ Reorder floors, rooms & devices</button>${guestProfiles.length ? `<button id="copy-guest">Copy Family to Guest →</button>` : ""}<p>Changes save automatically across browsers. Hidden devices stay here for editing.</p>
-    ${data.robots.length ? `<details class="device-type" open><summary class="disclosure">Vacuums · Whole home</summary>${data.robots.map((v) => `<div class="line">${title(v.name)} ${visibility(v)}${visible(v) ? deviceSchedules(v) : ""}</div>`).join("")}</details>` : ""}
-    <h2>Room devices</h2><select aria-label="Room" id="area">${data.rooms.map((a) => `<option value="${a.id}" ${r.id === a.id ? "selected" : ""}>${esc(a.name)}${hidden.rooms.includes(a.id) || hidden.floors.includes(a.floorId) ? " · Hidden" : ""}</option>`).join("")}</select>
-    <fieldset class="layout-visibility"><legend>Visibility on ${screen !== "family" ? esc(profileLabel()) : "Family"}</legend>
-      <label><input type="checkbox" data-layout-kind="floor" data-layout-id="${esc(r.floorId)}" ${floorHidden ? "" : "checked"}> Show floor · ${esc(r.floor)}</label>
-      <label><input type="checkbox" data-layout-kind="room" data-layout-id="${esc(r.id)}" ${roomHidden ? "" : "checked"}> Show room · ${esc(r.name)}</label>
-      ${floorHidden ? "<small>Show this floor to see any of its rooms.</small>" : ""}
-    </fieldset>
-    ${floorControlSettings(r.floorId, r.floor)}
-    <div class="tabs actions"><button class="preview" data-area="${r.id}" ${roomHidden || floorHidden ? "disabled" : ""}>View room →</button><button data-hide="${r.id}">Hide all devices</button></div><input id="filter" type="search" placeholder="Filter names or entity IDs" aria-label="Filter devices">` +
-    `<div id="device-groups">${deviceGroups(r)}</div>`
-  );
+  const floors = [...new Map(data.rooms.map(a => [a.floorId, a.floor]))];
+  const local = data.rooms.filter(a => a.floorId === r.floorId);
+  const robot = selectedFloorVacuum(r.floorId);
+  const cleanRooms = robot ? local.filter(a => editorVacuum(a)?.shown &&
+    !floorHidden && !hidden.rooms.includes(a.id)).map(a => a.id) : [];
+  const select = (id, label, options, value, actions) =>
+    `<div class="editor-row editor-select"><label for="${id}">${label}</label><select id="${id}">${options.map(([key, name]) =>
+      `<option value="${esc(key)}" ${key === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>${actions}</div>`;
+  const reorder = (scope, label) => iconButton("reorder", label, `data-editor-order="${scope}"`);
+  const vacuumControls = data.robots.length ? `<div class="floor-settings">${data.robots.map(v =>
+    `<div class="editor-row"><span>${name(v)} · Whole home</span>${visibility(v)}${visible(v) ? deviceSchedules(v) : ""}</div>`).join("")}</div>` : "";
+  return `<div class="device-editor">${originRoom ? `<button id="back-to-room">‹ Back to ${esc(originRoom.name)}</button>` : ""}<h1>Devices</h1>
+    ${select("device-screen-picker", "Screen", profiles.map(p => [p.id,p.name]), screen,
+      copyButton("all", "screen", r) + (screen !== "family" ? iconButton("open", "Preview screen", 'data-page="home"') : ""))}
+    ${select("device-floor", "Floor", floors, r.floorId, reorder("floors", "Reorder floors"))}
+    ${editorHeader("floor", r.floorId, r.floor, floorHidden, copyButton("floor", "floor", r) +
+      (robot && visible(robot) && cleanRooms.length ? deviceSchedules(robot, cleanRooms) : ""), floorControlSettings(r.floorId) + vacuumControls)}
+    ${select("area", "Room", local.map(a => [a.id,a.name]), r.id, reorder("rooms", "Reorder rooms"))}
+    ${editorHeader("room", r.id, r.name, roomHidden, copyButton("room", "room", r) +
+      iconButton("open", "View room", `data-area="${esc(r.id)}" ${roomHidden || floorHidden ? "disabled" : ""}`) +
+      reorder("groups", "Reorder sections"), `<button data-hide="${esc(r.id)}">Hide all devices</button>`)}
+    <input id="filter" type="search" placeholder="Search devices" aria-label="Filter devices" value="${esc(filterDevices)}">
+    <div id="device-groups">${deviceGroups(r)}</div></div>`;
 }
 const vacuumButtons = {
   pause: '<path d="M9 5v14m6-14v14" stroke-width="3"/>',
@@ -624,7 +696,7 @@ const routes = {
   clean: "clean",
   account: "account",
 };
-let planId, planRoom, planDevice, thermostatId, loadedScreen, configurationRoom;
+let planId, planRoom, planDevice, planAreas = [], thermostatId, loadedScreen, configurationRoom;
 function selectedThermostat() {
   for (const room of data.rooms) {
     const device = roomClimates(room).find((item) => item.id === thermostatId);
@@ -657,6 +729,8 @@ function writeRoute(replace = false) {
   if (page === "plans" && planId) params.set("edit", planId);
   if (page === "plans" && planRoom) params.set("room", planRoom);
   if (page === "plans" && planDevice) params.set("device", planDevice);
+  if (page === "plans" && planId === "new")
+    for (const id of planAreas) params.append("area", id);
   if (page === "thermostat" && thermostatId) params.set("device", thermostatId);
   const hash = "#/" + routes[page] + (params.size ? "?" + params : "");
   const directRoom = page === "room" && onlyGuestRoom();
@@ -693,14 +767,13 @@ function highlightTab() {
   }
   nav.hidden =
     page === "thermostat" ||
-    (guest && !nav.querySelector('button:not([hidden]):not([data-page="home"])'));
+    (!admin && !nav.querySelector('button:not([hidden]):not([data-page="home"])'));
 }
 async function navigate(
   next,
-  { roomId, profile = screen, edit, device, replace = false, fromRoom } = {},
+  { roomId, profile = screen, edit, device, areas = [], replace = false, fromRoom } = {},
 ) {
   if (!canOpenPage(next, profile)) next = "home";
-  if (admin && profile !== "family") previewProfile = profile;
   if (profile !== screen) {
     chosen.clear();
     robot = undefined;
@@ -716,6 +789,7 @@ async function navigate(
   planId = edit;
   planRoom = page === "plans" && !device ? roomId : undefined;
   planDevice = page === "plans" ? device : undefined;
+  planAreas = page === "plans" ? areas : [];
   thermostatId = page === "thermostat" ? device : undefined;
   writeRoute(replace);
   highlightTab();
@@ -749,7 +823,7 @@ function restoreRoute() {
   const profile =
     user.role === "guest"
       ? user.profile
-      : admin && guestProfiles.some((item) => item.id === requested)
+      : admin && profiles.some((item) => item.id === requested)
         ? requested
         : "family";
   area = undefined;
@@ -759,6 +833,7 @@ function restoreRoute() {
     fromRoom: history.state?.configurationRoom,
     edit: params.get("edit"),
     device: params.get("device"),
+    areas: params.getAll("area"),
     replace: true,
   });
 }
@@ -790,6 +865,7 @@ function render() {
         : page === "settings"
           ? settings(r)
           : clean();
+  if (page === "settings" && filterDevices) applyDeviceFilter(main.querySelector("#filter"));
 }
 async function refresh(force = false, background = false) {
   const rev = ++version;
@@ -830,6 +906,7 @@ async function refresh(force = false, background = false) {
           (edit, replace, device = planDevice, roomId = planRoom) =>
             navigate("plans", { edit, replace, device, roomId }),
           planDevice,
+          planAreas,
         );
       return;
     }
@@ -959,8 +1036,9 @@ function enablePullToRefresh() {
     { passive: true },
   );
 }
-document.oninput = ({ target: t }) => {
+function applyDeviceFilter(t) {
   if (t.id !== "filter") return;
+  filterDevices = t.value;
   for (const card of main.querySelectorAll(".device")) {
     const input = card.querySelector("[data-name]");
     card.hidden = ![
@@ -975,73 +1053,53 @@ document.oninput = ({ target: t }) => {
   }
   for (const group of main.querySelectorAll("[data-type]")) {
     const type = group.dataset.type;
-    group.hidden = !group.querySelector(".device:not([hidden])");
+    const vacuum = type === "vacuum";
+    group.closest(".editor-section").hidden = vacuum
+      ? !!t.value.trim() && !group.querySelector("summary").textContent.toLowerCase().includes(t.value.trim().toLowerCase())
+      : !group.querySelector(".device:not([hidden])");
+    group.hidden = group.closest(".editor-section").hidden;
     group.open = t.value.trim()
       ? !group.hidden
-      : (groupState.get(type) ?? ["light", "switch"].includes(type));
+      : (groupState.get(type) ?? ["light", "switch", "vacuum"].includes(type));
   }
-};
+}
+document.oninput = ({ target }) => applyDeviceFilter(target);
+function editorSave(path, change) {
+  const url = base();
+  status.textContent = "Saving…";
+  const request = saving.then(async () => {
+    const result = await fetch(url + path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(change), keepalive: true,
+    });
+    if (!result.ok) throw Error();
+  });
+  saving = request.catch(() => alert("Could not save this setting."));
+  return refresh(true).then(async () => {
+    if (await request.then(() => true, () => false) && page === "settings" && base() === url)
+      status.textContent = "✓ Saved";
+  });
+}
 document.onchange = ({ target: t }) => {
-  if (t.dataset.floorSetting) {
-    const url = base();
-    const change = {
-      floor: t.dataset.floorId,
-      key: t.dataset.floorSetting,
+  if (t.dataset.floorSetting)
+    return editorSave("/floor-controls", {
+      floor: t.dataset.floorId, key: t.dataset.floorSetting,
       value: t.type === "checkbox" ? t.checked : t.value,
-    };
-    data.floorControls[change.floor] ??= {};
-    data.floorControls[change.floor][change.key] = change.value;
-    status.textContent = "Saving…";
-    saving = saving
-      .then(async () => {
-        const response = await fetch(url + "/floor-controls", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(change),
-          keepalive: true,
-        });
-        if (!response.ok) throw Error();
-        status.textContent = "✓ Saved";
-      })
-      .catch(() => {
-        alert("Could not save this floor control.");
-        refresh(true);
-      });
-    return;
-  }
+    });
   if (t.id === "device-screen-picker" && admin)
-    return navigate(page, { profile: t.value });
-  if (t.dataset.layoutKind) {
-    const url = base();
-    const change = {
-      kind: t.dataset.layoutKind,
-      id: t.dataset.layoutId,
-      hidden: !t.checked,
-    };
-    const ids = data.layoutHidden[change.kind === "floor" ? "floors" : "rooms"];
-    if (change.hidden) ids.push(change.id);
-    else ids.splice(ids.indexOf(change.id), 1);
+    return navigate(page, { profile: t.value, roomId: area });
+  if (t.id === "device-floor") {
+    area = data.rooms.find(room => room.floorId === t.value).id;
+    writeRoute();
     render();
-    status.textContent = "Saving…";
-    saving = saving
-      .then(async () => {
-        const result = await fetch(url + "/layout-visibility", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(change),
-          keepalive: true,
-        });
-        if (!result.ok) throw Error();
-        status.textContent = "✓ Saved";
-      })
-      .catch(() => {
-        alert(
-          "Could not save visibility. Check the current room and floor settings.",
-        );
-        refresh(true);
-      });
     return;
   }
+  if (t.dataset.layoutKind)
+    return editorSave("/layout-visibility", { kind: t.dataset.layoutKind, id: t.dataset.layoutId, hidden: !t.checked });
+  if (t.dataset.vacuumRoom)
+    return editorSave("/room-vacuum", { room: t.dataset.vacuumRoom, key: "segment", value: t.value === "" ? "" : Number(t.value) });
+  if (t.dataset.vacuumVisible)
+    return editorSave("/room-vacuum", { room: t.dataset.vacuumVisible, key: "hidden", value: !t.checked });
   if (t.dataset.dim)
     return control({
       action: "brightness",
@@ -1138,12 +1196,14 @@ document.onchange = ({ target: t }) => {
         "Could not save this change. Reopen Devices to check your settings.",
       );
     });
+  if (t.dataset.visible || (t.dataset.header && t.checked) || t.dataset.light) return refresh(true);
 };
 document.onclick = async (e) => {
   const link = e.target.closest("[data-schedule-device]");
   if (link && user && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
     e.preventDefault();
-    return navigate("plans", { device: link.dataset.scheduleDevice });
+    const params = new URLSearchParams(link.hash.split("?")[1]);
+    return navigate("plans", { device: link.dataset.scheduleDevice, edit: params.get("edit"), areas: params.getAll("area") });
   }
   const b = e.target.closest("button");
   if (!b || !user || busy) return;
@@ -1191,36 +1251,52 @@ document.onclick = async (e) => {
   }
   if (d.run) return control({ action: "run", id: d.run });
   if (d.press) return control({ action: "press", id: d.press });
-  if (b.id === "copy-guest" && admin) {
-    busy = true;
-    try {
-      await saving;
-      const result = await fetch("./editor");
-      if (!result.ok) throw Error();
-      copyDialog(
-        await result.json(),
-        document.querySelector("#area").value,
-        guestProfiles,
-        previewProfile,
-        async (id, destination) => {
-          if (id) area = id;
-          screen = destination;
-          previewProfile = destination;
-          writeRoute();
-          robot = undefined;
-          chosen.clear();
-          await refresh(true);
-          status.textContent = "✓ Copied to " + profileLabel();
-        },
-      );
-    } catch {
-      alert("Could not load Family settings.");
-    } finally {
-      busy = false;
+  if (page === "settings" && admin) {
+    const room = data.rooms.find(r => r.id === area);
+    if (d.editorHeader) {
+      const expanded = b.getAttribute("aria-expanded") !== "true";
+      b.setAttribute("aria-expanded", expanded);
+      editorOpen.set(d.editorHeader, expanded);
+      document.getElementById(b.getAttribute("aria-controls")).hidden = !expanded;
+      return;
     }
-    return;
+    if (d.editorOrder) {
+      if (editorVacuum(room) && !room.groups.includes("vacuum")) room.groups.push("vacuum");
+      return arrange({ data, room, screen: profileLabel(), base: base(),
+        visible: () => true, scope: d.editorOrder, initialGroup: d.orderGroup, done: () => refresh(true) });
+    }
+    if (d.copyScope) {
+      await saving;
+      return copyLayoutDialog(base(), {
+        scope: d.copyScope, floor: room.floorId, room: d.copyRoom,
+        group: d.copyGroup, device: d.copyDevice,
+      }, profiles.filter(profile => profile.id !== screen), (destination) => {
+        status.textContent = "Copied to " + destination;
+      });
+    }
+    if (d.layoutName) {
+      const kind = d.layoutName;
+      const dialog = document.createElement("dialog");
+      dialog.className = "arrange";
+      dialog.setAttribute("aria-labelledby", "layout-name-title");
+      dialog.innerHTML = '<h2 id="layout-name-title">Rename ' + kind + '</h2><form><label>Name<input name="name" maxlength="120"></label><div class="tabs"><button type="button">Cancel</button><button class="active">Save</button></div></form>';
+      const form = dialog.querySelector("form");
+      const input = form.elements.name;
+      input.value = data.layoutNames?.[kind]?.[d.layoutId] || "";
+      input.placeholder = kind === "floor" ? room.floor : room.name;
+      form.querySelector('[type="button"]').onclick = () => dialog.close();
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        dialog.close();
+        editorSave("/layout-name", { kind, id: d.layoutId, name: input.value });
+      };
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog);
+      dialog.showModal();
+      return;
+    }
   }
-  if (d.oven && screen === "family") {
+  if (d.oven && !guestScreen()) {
     const oven = data.rooms
       .flatMap((r) => r.devices)
       .find((x) => x.id === d.oven);
@@ -1236,7 +1312,7 @@ document.onclick = async (e) => {
           const current = next.rooms
             .flatMap((r) => r.devices)
             .find((x) => x.id === req.id);
-          if (page === "room" && screen === "family") {
+          if (page === "room" && !guestScreen()) {
             if (data.scheduleCounts) next.scheduleCounts = data.scheduleCounts;
             data = next;
             prefs = next.prefs;
@@ -1266,22 +1342,6 @@ document.onclick = async (e) => {
     b.setAttribute("aria-expanded", String(expanded));
     document.getElementById(b.getAttribute("aria-controls")).hidden = !expanded;
     localStorage.setItem(floorKey(d.floor), expanded ? "open" : "closed");
-    return;
-  }
-  if (b.id === "arrange" && admin && page === "settings") {
-    arrange({
-      data,
-      room: data.rooms.find((r) => r.id === area) || data.rooms[0],
-      screen: screen === "family" ? "family" : "guest",
-      base: base(),
-      visible,
-      done: (id) => {
-        if (page !== "settings") return;
-        area = id;
-        writeRoute();
-        refresh(true);
-      },
-    });
     return;
   }
   if (d.hide) {
@@ -1354,7 +1414,7 @@ document.onclick = async (e) => {
           action,
           ids,
           on,
-          id: d.segment ? data.robots.find(visible).id : robot,
+          id: d.segment ? d.vacuum : robot,
           area: d.cleanArea,
           segments: d.segment
             ? d.segment.split(",").map(Number)

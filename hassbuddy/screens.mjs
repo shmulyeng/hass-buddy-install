@@ -5,6 +5,86 @@ mkdirSync(".private", { recursive: true });
 export const db = new DatabaseSync(
   process.env.HB_TEST === "1" ? ":memory:" : ".private/screens.db",
 );
+export const familyScreen = (name) => "family-" + Buffer.from(name).toString("base64url");
+export const isGuestScreen = (screen) => screen === "guest" || screen.startsWith("guest-");
+const layoutTables = [
+  ["preferences", "entity,value"], ["layout_hidden", "kind,id,hidden"],
+  ["layout_order", "scope,ids"], ["floor_controls", "floor,value"],
+  ["layout_names", "kind,id,name"], ["room_vacuum", "room,value"],
+];
+db.exec(`
+CREATE TABLE IF NOT EXISTS family_layouts(screen TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS layout_names(screen TEXT, kind TEXT, id TEXT, name TEXT, PRIMARY KEY(screen,kind,id));
+CREATE TABLE IF NOT EXISTS room_vacuum(screen TEXT, room TEXT, value TEXT, PRIMARY KEY(screen,room));
+`);
+export function resolvedLayout(screen) {
+  return screen.startsWith("family-") &&
+    !db.prepare("SELECT 1 FROM family_layouts WHERE screen=?").get(screen) ? "family" : screen;
+}
+export function prepareFamilyLayout(screen, inTransaction = false) {
+  if (resolvedLayout(screen) === screen) return;
+  if (!inTransaction) db.exec("BEGIN");
+  try {
+    for (const [table, columns] of layoutTables)
+      db.prepare(`INSERT INTO ${table}(screen,${columns}) SELECT ?,${columns} FROM ${table} WHERE screen='family'`).run(screen);
+    db.prepare("INSERT INTO family_layouts VALUES(?)").run(screen);
+    if (!inTransaction) db.exec("COMMIT");
+  } catch (error) {
+    if (!inTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
+export function deleteFamilyLayout(name) {
+  const screen = familyScreen(name);
+  for (const [table] of layoutTables) db.prepare(`DELETE FROM ${table} WHERE screen=?`).run(screen);
+  db.prepare("DELETE FROM family_layouts WHERE screen=?").run(screen);
+}
+export function layoutNames(screen) {
+  const result = { floor: Object.create(null), room: Object.create(null) };
+  for (const { kind, id, name } of db.prepare("SELECT kind,id,name FROM layout_names WHERE screen=?").all(screen))
+    result[kind][id] = name;
+  return result;
+}
+export function saveLayoutName(screen, rooms, {kind, id, name}) {
+  if (!["floor", "room"].includes(kind) || typeof name !== "string" || name.length > 120 ||
+      !rooms.some(r => (kind === "floor" ? r.floorId : r.id) === id)) throw Error("Invalid layout name");
+  if (name.trim()) db.prepare("INSERT OR REPLACE INTO layout_names VALUES(?,?,?,?)").run(screen,kind,id,name.trim());
+  else db.prepare("DELETE FROM layout_names WHERE screen=? AND kind=? AND id=?").run(screen,kind,id);
+}
+export function roomVacuumSettings(screen) {
+  return Object.fromEntries(db.prepare("SELECT room,value FROM room_vacuum WHERE screen=?").all(screen)
+    .map(({room,value}) => [room, JSON.parse(value)]));
+}
+export function roomVacuum(room, robot, setting) {
+  if (!robot) return;
+  const override = setting?.id === robot.id && setting.map === robot.mapKey &&
+    Object.hasOwn(robot.rooms, setting.segment);
+  const segments = override ? [setting.segment] : robot.areaSegments?.[room.id] || [];
+  return { id: robot.id, segments, override, visible: setting?.hidden !== true && segments.length > 0 };
+}
+export function saveRoomVacuum(screen, data, { room, key, value }) {
+  const area = data.rooms.find(r => r.id === room);
+  const robot = area && data.robots.find(r => r.id === floorControls(screen)[area.floorId]?.vacuum);
+  if (!robot) throw Error("No vacuum assigned to this floor");
+  let settings = roomVacuumSettings(screen)[room] || {};
+  if (key === "hidden" && typeof value === "boolean") {
+    settings = { ...settings, hidden: value };
+  } else if (key === "segment" && (value === "" || (Number.isInteger(value) &&
+      robot.mapKey != null && Object.hasOwn(robot.rooms, value)))) {
+    const { hidden } = settings;
+    settings = value === "" ? { hidden } : { hidden, id: robot.id, map: robot.mapKey, segment: value };
+  } else throw Error("Invalid vacuum room");
+  db.prepare("INSERT OR REPLACE INTO room_vacuum VALUES(?,?,?)").run(screen,room,JSON.stringify(settings));
+  if (roomVacuum(area, robot, settings).visible) {
+    setLayoutHidden(screen, "room", room, false);
+    setLayoutHidden(screen, "floor", area.floorId, false);
+  } else if (!area.devices.some(d => allowed(screen, preferences(screen), d.id))) {
+    setLayoutHidden(screen, "room", room, true);
+    const hidden = layoutVisibility(screen, data.rooms);
+    if (!data.rooms.some(r => r.floorId === area.floorId && !hidden.rooms.includes(r.id)))
+      setLayoutHidden(screen, "floor", area.floorId, true);
+  }
+}
 if (
   !db
     .prepare(
@@ -28,7 +108,7 @@ if (
 db.exec(
   "CREATE TABLE IF NOT EXISTS guest_hidden_tabs(profile TEXT,tab TEXT,PRIMARY KEY(profile,tab))",
 );
-const optionalGuestTabs = ["clean", "plans", "account"];
+export const optionalTabs = ["clean", "plans", "account"];
 export function guestHiddenTabs(id) {
   return db
     .prepare("SELECT tab FROM guest_hidden_tabs WHERE profile=?")
@@ -39,7 +119,7 @@ export function saveGuestTabs(id, hidden) {
   if (
     !guestProfile(id) ||
     !Array.isArray(hidden) ||
-    !hidden.every((tab) => optionalGuestTabs.includes(tab))
+    !hidden.every((tab) => optionalTabs.includes(tab))
   )
     throw Error();
   db.exec("BEGIN");
@@ -96,6 +176,8 @@ export function createGuestProfile(name, copyFrom) {
       "INSERT INTO guest_profiles(id,name,hide_new_layout) VALUES(?,?,?)",
     ).run(id, name, source?.hide_new_layout ?? 1);
     if (source) {
+      for (const [table, columns] of layoutTables.slice(-2))
+        db.prepare(`INSERT INTO ${table}(screen,${columns}) SELECT ?,${columns} FROM ${table} WHERE screen=?`).run(id,source.id);
       db.prepare(
         "INSERT INTO preferences SELECT ?,entity,value FROM preferences WHERE screen=?",
       ).run(id, source.id);
@@ -162,6 +244,7 @@ export function saveFloorControl(screen, data, { floor, key, value }) {
             (value === "" || data.robots.some((robot) => robot.id === value))));
   if (!valid) throw Error("Invalid floor control");
   const controls = floorControls(screen)[floor] || {};
+  if (key === "vacuum" && value) save(screen, { [value]: { hidden: false } });
   db.prepare("INSERT OR REPLACE INTO floor_controls VALUES(?,?,?)").run(
     screen,
     floor,
@@ -228,6 +311,27 @@ function setLayoutHidden(screen, kind, id, hidden) {
     "INSERT OR REPLACE INTO layout_hidden(screen,kind,id,hidden) VALUES(?,?,?,?)",
   ).run(screen, kind, id, Number(hidden));
 }
+function reconcileDeviceVisibility(screen, rooms, changes, vacuumRoomIds) {
+  const prefs = preferences(screen);
+  const hidden = layoutVisibility(screen, rooms);
+  const floors = new Set();
+  for (const room of rooms) {
+    const touched = room.devices.filter(d => typeof changes[d.id]?.hidden === "boolean");
+    if (!touched.length) continue;
+    if (touched.some(d => changes[d.id].hidden === false)) {
+      setLayoutHidden(screen, "room", room.id, false);
+      setLayoutHidden(screen, "floor", room.floorId, false);
+      hidden.rooms = hidden.rooms.filter(id => id !== room.id);
+    } else if (!vacuumRoomIds.has(room.id) && !room.devices.some(d => allowed(screen, prefs, d.id))) {
+      setLayoutHidden(screen, "room", room.id, true);
+      hidden.rooms.push(room.id);
+    } else continue;
+    floors.add(room.floorId);
+  }
+  for (const floor of floors)
+    if (!rooms.some(r => r.floorId === floor && !hidden.rooms.includes(r.id)))
+      setLayoutHidden(screen, "floor", floor, true);
+}
 export function preferences(screen) {
   return Object.fromEntries(
     db
@@ -236,7 +340,7 @@ export function preferences(screen) {
       .map((row) => [row.entity, JSON.parse(row.value)]),
   );
 }
-export function save(screen, changes) {
+export function save(screen, changes, rooms, vacuumRoomIds = new Set()) {
   const rows = Object.entries(changes);
   const insert = db.prepare("INSERT OR REPLACE INTO preferences VALUES(?,?,?)");
   db.exec("BEGIN");
@@ -261,7 +365,7 @@ export function save(screen, changes) {
           (key === "hidden" ||
             (key === "header" && /^(scene|script)\./.test(id)) ||
             (key === "guestControl" &&
-              screen !== "family" &&
+              isGuestScreen(screen) &&
               /^(lock|cover)\./.test(id)) ||
             (key === "light" && id.startsWith("switch."))) &&
           typeof value === "boolean"
@@ -271,6 +375,7 @@ export function save(screen, changes) {
       }
       insert.run(screen, id, JSON.stringify(next));
     }
+    if (rooms) reconcileDeviceVisibility(screen, rooms, changes, vacuumRoomIds);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -280,11 +385,15 @@ export function save(screen, changes) {
 export function allowed(screen, prefs, id) {
   return !(
     prefs[id]?.hidden ??
-    (screen !== "family" || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(id))
+    (isGuestScreen(screen) || /^(scene|script|sensor|binary_sensor|button|input_button)\./.test(id))
   );
 }
 export function deviceDefaults(data, screen) {
-  if (screen === "family") return data;
+  const names = layoutNames(screen);
+  data = { ...data, rooms: data.rooms.map(r => ({
+    ...r, name: names.room[r.id] || r.name, floor: names.floor[r.floorId] || r.floor,
+  })) };
+  if (!isGuestScreen(screen)) return data;
   const family = preferences("family");
   const inherit = (device) => {
     const name = family[device.id]?.name;
@@ -304,11 +413,12 @@ export function project(data, screen, prefs) {
   const show = (d) => allowed(screen, prefs, d.id);
   const usable = (d) => !["unknown", "unavailable"].includes(d.state);
   const hidden = layoutVisibility(screen, data.rooms);
+  const controls = floorControls(screen);
+  const vacSettings = roomVacuumSettings(screen);
+  const robots = isGuestScreen(screen) && guestHiddenTabs(screen).includes("clean")
+    ? [] : data.robots.filter(show);
   const view = {
-    robots:
-      screen !== "family" && guestHiddenTabs(screen).includes("clean")
-        ? []
-        : data.robots.filter(show),
+    robots,
     rooms: data.rooms
       .filter((r) => roomShown(r, hidden))
       .map((r) => {
@@ -328,30 +438,40 @@ export function project(data, screen, prefs) {
             d.state.trim() !== "" &&
             Number.isFinite(Number(d.state)) &&
             ["°F", "°C"].includes(d.unit) &&
-            (screen === "family" && !d.diagnostic
+            (!isGuestScreen(screen) && !d.diagnostic
               ? prefs[d.id]?.hidden !== true
               : show(d)),
         );
         const sensor =
           sensors.find((d) => !d.id.includes("outdoor")) || sensors[0];
         const reading = thermostat || sensor;
+        const vacuum = roomVacuum(r, robots.find(robot => robot.id === controls[r.floorId]?.vacuum), vacSettings[r.id]);
         return {
           ...r,
           devices: r.devices.filter(show),
+          vacuum: vacuum?.visible ? vacuum : undefined,
           temperature: reading && {
             value: thermostat ? thermostat.current : Number(sensor.state),
             unit: reading.unit,
           },
         };
       })
-      .filter((r) => (screen === "family" && !r.controlsOnly) || r.devices.length),
+      .filter((r) => (!isGuestScreen(screen) && !r.controlsOnly) || r.devices.length || r.vacuum),
   };
+  view.robots = robots.map(robot => ({
+    ...robot,
+    cleanRooms: Object.fromEntries(view.rooms.filter(r => r.vacuum?.id === robot.id)
+      .map(r => [r.id, r.vacuum])),
+    areaSegments: Object.fromEntries(Object.entries(robot.areaSegments || {})
+      .filter(([id]) => !data.rooms.some(r => r.id === id && controls[r.floorId]?.vacuum === robot.id))
+      .concat(view.rooms.filter(r => r.vacuum?.id === robot.id).map(r => [r.id, r.vacuum.segments]))),
+  }));
   const visibleDevices = view.rooms.flatMap((room) => room.devices);
   const sensorSources = data.rooms
     .filter((room) => roomShown(room, hidden))
     .flatMap((room) => room.devices);
   view.floorHeaders = Object.fromEntries(
-    Object.entries(floorControls(screen)).flatMap(([floor, options]) => {
+    Object.entries(controls).flatMap(([floor, options]) => {
       const rooms = view.rooms.filter((room) => room.floorId === floor);
       if (!rooms.length) return [];
       const thermostat = visibleDevices.find(
@@ -361,7 +481,7 @@ export function project(data, screen, prefs) {
         (d) =>
           d.id === options.sensor &&
           d.ambientTemperature &&
-          (screen === "family" ? prefs[d.id]?.hidden !== true : show(d)),
+          (!isGuestScreen(screen) ? prefs[d.id]?.hidden !== true : show(d)),
       );
       const robot = view.robots.find((item) => item.id === options.vacuum);
       const sensorValue =
@@ -400,7 +520,7 @@ export function project(data, screen, prefs) {
             vacuum: robot?.id,
             cleanAreas: robot
               ? rooms
-                  .filter((room) => robot.areaSegments?.[room.id]?.length)
+                  .filter((room) => room.vacuum?.id === robot.id)
                   .map((room) => room.id)
               : [],
           },
@@ -492,6 +612,7 @@ export function ordered(view, screen, prefs) {
         "covers",
         "locks",
         "switches",
+        ...(r.vacuum ? ["vacuum"] : []),
       ]);
       const devices = groups.flatMap((g) =>
         sort(
@@ -657,4 +778,95 @@ export function copyToGuest(
     .filter(Boolean)
     .slice(0, all ? 1 : 3)
     .join(" · ");
+}
+
+export function copyLayout(raw, from, to, { scope, floor, room, group, device }) {
+  const all = scope === "all";
+  const floors = new Set(raw.rooms.map(r => r.floorId));
+  const local = raw.rooms.find(r => r.id === room && r.floorId === floor);
+  if (from === to || !["all", "floor", "room", "group", "device"].includes(scope) ||
+      (!all && !floors.has(floor)) || (!all && scope !== "floor" && !local))
+    throw Error("Invalid layout selection");
+  const source = resolvedLayout(from);
+  if (source === to) return;
+  const prefs = preferences(source);
+  const rooms = all ? raw.rooms : scope === "floor" ? raw.rooms.filter(r => r.floorId === floor) : [local];
+  const devices = scope === "group" ? local.devices.filter(d => deviceGroup(d, prefs) === group) :
+    scope === "device" ? local.devices.filter(d => d.id === device) :
+    rooms.flatMap(r => r.devices).concat(all ? raw.robots : []);
+  if (scope === "device" && !devices.length ||
+      scope === "group" && !devices.length && group !== "vacuum")
+    throw Error("Empty layout selection");
+  const visibility = layoutVisibility(source, raw.rooms);
+  const names = layoutNames(source);
+  const vac = roomVacuumSettings(source);
+  const sourceControls = floorControls(source);
+  const inheritedNames = isGuestScreen(source) ? preferences("family") : {};
+  if (group === "vacuum" && !raw.robots.some(robot => robot.id === sourceControls[floor]?.vacuum))
+    throw Error("No vacuum is assigned to the source floor");
+  const destination = preferences(resolvedLayout(to));
+  const copyOrders = (predicate) => {
+    for (const { scope } of db.prepare("SELECT scope FROM layout_order WHERE screen=?").all(to))
+      if (predicate(scope)) db.prepare("DELETE FROM layout_order WHERE screen=? AND scope=?").run(to,scope);
+    for (const { scope, ids } of db.prepare("SELECT scope,ids FROM layout_order WHERE screen=?").all(source))
+      if (predicate(scope)) db.prepare("INSERT INTO layout_order VALUES(?,?,?)").run(to,scope,ids);
+  };
+  db.exec("BEGIN");
+  try {
+    prepareFamilyLayout(to, true);
+    if (all) {
+      for (const [table] of layoutTables) db.prepare(`DELETE FROM ${table} WHERE screen=?`).run(to);
+    }
+    if (all || scope === "floor") {
+      copyFloorControls(source,to,all ? undefined : floor);
+      for (const id of all ? floors : [floor]) {
+        saveLayoutName(to,raw.rooms,{ kind:"floor",id,name:names.floor[id] || "" });
+        setLayoutHidden(to,"floor",id,visibility.floors.includes(id));
+      }
+    }
+    for (const r of rooms) {
+      if (all || scope === "floor" || scope === "room") {
+        saveLayoutName(to,raw.rooms,{ kind:"room",id:r.id,name:names.room[r.id] || "" });
+        setLayoutHidden(to,"room",r.id,visibility.rooms.includes(r.id));
+      }
+      if (all || scope === "floor" || scope === "room" || group === "vacuum") {
+        if (vac[r.id]) db.prepare("INSERT OR REPLACE INTO room_vacuum VALUES(?,?,?)").run(to,r.id,JSON.stringify(vac[r.id]));
+        else db.prepare("DELETE FROM room_vacuum WHERE screen=? AND room=?").run(to,r.id);
+      }
+    }
+    if (scope === "floor" || scope === "room" || group === "vacuum") {
+      const sourceVacuum = sourceControls[floor]?.vacuum;
+      if (sourceVacuum && raw.robots.some(robot => robot.id === sourceVacuum)) {
+        if (group === "vacuum") {
+          const controls = floorControls(to)[floor] || {};
+          db.prepare("INSERT OR REPLACE INTO floor_controls VALUES(?,?,?)")
+            .run(to,floor,JSON.stringify({ ...controls, vacuum:sourceVacuum }));
+        }
+        if (scope === "floor" || group === "vacuum")
+          devices.push(raw.robots.find(robot => robot.id === sourceVacuum));
+      }
+    }
+    if (!all && !["floor"].includes(scope) &&
+        (scope === "room" ? !visibility.rooms.includes(room) :
+          devices.some(d => allowed(source,prefs,d.id)) || group === "vacuum")) {
+      setLayoutHidden(to,"floor",floor,false);
+      if (scope !== "room") setLayoutHidden(to,"room",room,false);
+    }
+    for (const d of devices) {
+      const { guestControl, ...patch } = prefs[d.id] || {};
+      if (!patch.name && inheritedNames[d.id]?.name) patch.name = inheritedNames[d.id].name;
+      const keepPermission = isGuestScreen(to) && destination[d.id]?.guestControl;
+      db.prepare("INSERT OR REPLACE INTO preferences VALUES(?,?,?)").run(to,d.id,JSON.stringify({
+        ...patch, ...(keepPermission ? { guestControl: true } : {}), hidden: !allowed(source,prefs,d.id),
+      }));
+    }
+    if (!["device"].includes(scope))
+      copyOrders(key => all || (scope === "floor" && key === "rooms:" + floor) ||
+        rooms.some(r => scope === "group" ? key === "devices:" + r.id + ":" + group :
+          key === "groups:" + r.id || key.startsWith("devices:" + r.id + ":")));
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

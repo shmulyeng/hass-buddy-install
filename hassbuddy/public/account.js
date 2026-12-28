@@ -38,7 +38,7 @@ export const invitationCode = () =>
   location.hash.startsWith("#/") ? "" : location.hash.slice(1);
 
 export async function identify() {
-  const { user, apkUrl, setup, remote, guestProfiles } = await (
+  const { user, apkUrl, setup, remote, guestProfiles, familyProfiles } = await (
     await fetch("./session")
   ).json();
   const linkCode = invitationCode();
@@ -51,7 +51,8 @@ export async function identify() {
     nav.hidden = false;
     user.apkUrl = apkUrl;
     user.guestProfiles = guestProfiles || [];
-    if (user.role === "guest" && user.hiddenTabs?.includes("account")) {
+    user.familyProfiles = familyProfiles || [];
+    if (user.hiddenTabs?.includes("account")) {
       const signout = document.createElement("button");
       signout.textContent = "Sign out";
       signout.onclick = async () => {
@@ -134,11 +135,11 @@ const accountIcons = {
 };
 const icon = (key) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true">${accountIcons[key]}</svg>`;
-function guestDialog(title, fields, submitLabel, onSubmit) {
+function accountDialog(title, fields, submitLabel, onSubmit) {
   const dialog = document.createElement("dialog");
   dialog.className = "arrange";
-  dialog.setAttribute("aria-labelledby", "guest-dialog-title");
-  dialog.innerHTML = `<h2 id="guest-dialog-title">${esc(title)}</h2><form class="manage-user">
+  dialog.setAttribute("aria-labelledby", "account-dialog-title");
+  dialog.innerHTML = `<h2 id="account-dialog-title">${esc(title)}</h2><form class="manage-user">
     ${fields}<small role="alert"></small>
     <div class="tabs"><button type="button">Cancel</button><button class="active">${esc(submitLabel)}</button></div></form>`;
   const form = dialog.querySelector("form");
@@ -168,7 +169,7 @@ function createProfileDialog(profiles) {
         `<option value="${esc(profile.id)}">${esc(profile.name)}</option>`,
     )
     .join("");
-  guestDialog(
+  accountDialog(
     "New Guest profile",
     `<label>Profile name<input name="name" required maxlength="60"></label>
     ${sources ? `<label>Start from<select name="copyFrom"><option value="">Blank profile</option>${sources}</select></label><small>Copying a profile includes its device permissions and layout. Invitations are created separately.</small>` : ""}`,
@@ -198,7 +199,7 @@ function invitationStatus(invite) {
   return "Expires after first use";
 }
 function createInvitationDialog(profile, shareOrigin, onCreate) {
-  const dialog = guestDialog(
+  const dialog = accountDialog(
     `Add invitation · ${profile.name}`,
     `<label>Guest name<input name="name" required maxlength="60"></label>
     <label>Expires after<select name="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="never">Never expires</option><option value="first">After first use</option></select></label>
@@ -316,6 +317,16 @@ export async function account(user) {
   const a = await (await fetch("./admin")).json();
   if (!panel.isConnected) return;
   const labels = { clean: "Clean", plans: "Schedules", account: "Account" };
+  const tabFields = (hidden = []) =>
+    Object.entries(labels)
+      .map(([tab, label]) =>
+        `<label><input type="checkbox" name="tab" value="${tab}" ${hidden.includes(tab) ? "" : "checked"}> ${label}</label>`,
+      )
+      .join("");
+  function hiddenTabs(fields) {
+    const visible = fields.getAll("tab");
+    return Object.keys(labels).filter((tab) => !visible.includes(tab));
+  }
   panel.innerHTML = `<section class="account-section"><h2>Users</h2><div id="users">
  ${a.users
    .map(
@@ -324,8 +335,9 @@ export async function account(user) {
        index,
      ) => `<div class="line user-row"><span class="account-avatar">${icon("person")}</span><div class="user-name">${esc(u.name)}<small>${u.role === "admin" ? "Administrator" : "Family"}</small></div>
  <details class="user-menu"><summary class="account-icon" aria-label="Actions for ${esc(u.name)}" title="Actions for ${esc(u.name)}">${icon("more")}</summary><div class="user-menu-list">
- ${u.role === "family" ? `<button data-impersonate="${index}">${icon("eye")}View as</button><button data-promote="${index}">${icon("shield")}Make admin</button>` : ""}
- <button data-reset-user="${index}">${icon("key")}Reset password</button></div></details></div>`,
+ ${u.role === "family" ? `<button data-impersonate="${index}">${icon("eye")}View as</button><button data-family-tabs="${index}">${icon("eye")}Visible tabs</button><button data-promote="${index}">${icon("shield")}Make admin</button>` : ""}
+ <button data-reset-user="${index}">${icon("key")}Reset password</button>
+ ${u.role === "family" ? `<button data-delete-family="${index}">${icon("trash")}Delete account</button>` : ""}</div></details></div>`,
    )
    .join("")}</div>
  <div id="user-feedback" role="status"></div>
@@ -353,12 +365,7 @@ export async function account(user) {
    <small class="invite-status" role="status"></small>
    <h3>Visible tabs</h3>
    <form class="profile-tabs" data-profile="${esc(profile.id)}">
-     ${Object.entries(labels)
-       .map(
-         ([tab, label]) =>
-           `<label><input type="checkbox" name="tab" value="${tab}" ${profile.hiddenTabs.includes(tab) ? "" : "checked"}> ${label}</label>`,
-       )
-       .join("")}
+     ${tabFields(profile.hiddenTabs)}
      <button class="active">Save tabs</button>
    </form><button class="account-icon icon-danger delete-profile" data-delete-profile="${esc(profile.id)}" aria-label="Delete profile" title="Delete profile">${icon("trash")}</button></details>`,
    )
@@ -406,9 +413,7 @@ export async function account(user) {
       if (e.target.dataset.profile) {
         await post("/guest-tabs", {
           profile: e.target.dataset.profile,
-          hidden: Object.keys(labels).filter(
-            (tab) => !fields.getAll("tab").includes(tab),
-          ),
+          hidden: hiddenTabs(fields),
         });
         reloadAt("#/account");
         return;
@@ -516,6 +521,39 @@ export async function account(user) {
         }
       }
       return;
+    }
+    if (d.familyTabs !== undefined) {
+      const target = a.users[Number(d.familyTabs)];
+      return accountDialog(
+        `Visible tabs for ${target.name}`,
+        `<div class="profile-tabs">${tabFields(target.hiddenTabs)}</div>`,
+        "Save tabs",
+        async (_, dialog) => {
+          const hidden = hiddenTabs(new FormData(dialog.querySelector("form")));
+          await post("/family-tabs", { name: target.name, hidden });
+          target.hiddenTabs = hidden;
+          dialog.close();
+          panel.querySelector("#user-feedback").textContent = `Tabs saved for ${target.name}.`;
+        },
+      );
+    }
+    if (d.deleteFamily !== undefined) {
+      const target = a.users[Number(d.deleteFamily)];
+      return userAction(
+        {
+          title: "Delete account",
+          message: `Permanently delete ${target.name}’s Family account and sign them out on all devices?`,
+          action: "/delete-family",
+          name: target.name,
+        },
+        async () => {
+          if (!panel.isConnected) return;
+          await account(user);
+          const feedback = main.querySelector("#user-feedback");
+          if (feedback)
+            feedback.textContent = `Deleted Family account for ${target.name}.`;
+        },
+      );
     }
     if (d.promote !== undefined) {
       const target = a.users[Number(d.promote)];
