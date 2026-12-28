@@ -14,7 +14,16 @@
 3. Test the HTTPS address from a browser. If you create the first administrator with HTTPS configured, enter the setup code when prompted.
 4. In HassBuddy, open **Account → Download Android APK**. The installer is also available at your HTTPS address with `/HassBuddy.apk` appended. On first launch, enter your HassBuddy address or paste a guest invitation link. Android remembers the server once connected.
 
-After signing in on Android, long-press an empty spot on your home screen and open **Widgets → HassBuddy → Device or group**. Choose a light, switch, fan, or room or floor lighting group, then tap **Save widget**. Tap **Toggle** to switch the control, or tap its name to refresh its state. A lighting group shows **On** when any member is on. Toggling it switches all available members off if any are on, and on if all are off.
+After signing in on Android, long-press an empty spot on your home screen and open **Widgets → HassBuddy**. Expand floors and rooms in the picker, or search by name. Choose a control and tap **Save widget**.
+
+| Widget | Default size | Controls |
+| --- | --- | --- |
+| **Quick toggle** | 1×1 | Tap the tile to toggle a light, switch, fan, or lighting group. |
+| **Device or group** | 2×1 | Shows the control, its room or floor, and its state, with a separate toggle. |
+| **Thermostat** | 3×2 | Shows the room, temperature, and mode. Use + or − to adjust the active setpoints. |
+| **Room controls** | 4×3 | Scroll through the room's visible devices and tap a light, switch, fan, or **All room lights** to toggle it. |
+
+The launcher determines the exact dimensions and resize options. A lighting group is **On** when any member is on. Toggling it turns off the available members if any are on, and turns them on if all are off.
 
 ## Schedules and optional integrations
 
