@@ -518,12 +518,14 @@ function deviceSchedules(d, rooms = []) {
     return "";
   const params = new URLSearchParams({ device: d.id });
   if (admin && screen !== "family") params.set("screen", screen);
-  if (rooms.length) {
+  const count = data.scheduleCounts?.[d.scheduleSource || d.id];
+  const newScene = d.id.startsWith("scene.") && !count;
+  if (rooms.length || newScene) {
     params.set("edit", "new");
     for (const room of rooms) params.append("area", room);
   }
-  const count = data.scheduleCounts?.[d.scheduleSource || d.id];
-  const label = "Schedules for " + name(d) + (count ? ` (${count})` : "");
+  const label = newScene ? "Schedule activation for " + name(d) :
+    "Schedules for " + name(d) + (count ? ` (${count})` : "");
   return `<a class="device-schedule-link" href="#/schedules?${esc(params.toString())}" data-schedule-device="${esc(d.id)}" aria-label="${label}" title="${label}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4ZM4 10h16M8 3v4m8-4v4M9 15l2 2 4-4" /></svg>${count ? `<span class="device-schedule-count" aria-hidden="true">${count}</span>` : ""}</a>`;
 }
 const editorOpen = new Map();
@@ -576,9 +578,10 @@ function deviceCard(d) {
     guestScreen() && /^(lock|cover)\./.test(d.id)
       ? `<label><input type="checkbox" data-guest-control="${esc(d.id)}" ${prefs[d.id]?.guestControl ? "checked" : ""} ${visible(d) ? "" : "disabled"}> Allow guest control</label>`
       : "";
+  const scene = !visible(d) && data.scheduleScenes?.find(scene => scene.id === d.entity);
   return `<div class="device"><div class="device-name editor-row"><input aria-label="Friendly name" data-name="${d.id}" placeholder="${esc(d.name)}" value="${esc(prefs[d.id]?.name || "")}">${visibility(d)}
     ${copyButton("device", "device", data.rooms.find(r => r.id === area), `data-copy-device="${esc(d.id)}"`)}
-    ${visible(d) ? deviceSchedules(d) : ""}</div>
+    ${visible(d) ? deviceSchedules(d) : scene ? deviceSchedules(scene) : ""}</div>
     <small>${esc(d.entity || d.id)}${d.diagnostic ? " · Diagnostic" : ""}${d.state === "unavailable" ? " · Unavailable" : ""}</small>${option}${guestControl}</div>`;
 }
 function deviceGroups(r) {

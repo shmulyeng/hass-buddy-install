@@ -156,6 +156,8 @@ migrateForceWindows();
 splitSchedules();
 const live = () =>
   process.env.HB_PUBLISH === "yes" && process.env.HB_TEST !== "1";
+const unscopedScene = (rule) =>
+  rule.kind === "scene" && rule.targets.some(id => !id.includes("@"));
 const prefix = (r) => "hassbuddy_" + r.id;
 const override = (r, id) =>
   "input_boolean." + prefix(r) + "_" + r.targets.indexOf(id);
@@ -164,7 +166,7 @@ function validate(p) {
     power: /^(light|switch)\.[a-z0-9_]+$/,
     climate: /^climate\.[a-z0-9_]+$/,
     cover: /^cover\.[a-z0-9_]+$/,
-    scene: /^scene\.[a-z0-9_]+@[a-z0-9_%.-]+$/i,
+    scene: /^scene\.[a-z0-9_]+(?:@[a-z0-9_%.-]+)?$/i,
     vacuum: /^vacuum\.[a-z0-9_]+$/,
   };
   if (
@@ -260,7 +262,7 @@ async function lookupDays(days) {
   const [states] = await query("get_states");
   return states;
 }
-export async function scheduleInstances(id, admin = false) {
+export async function scheduleInstances(id, admin = false, allScenes = false) {
   if (live() && String(id).startsWith("kasa-")) {
     try {
       const catalog = await kasaCatalog(query, admin);
@@ -283,7 +285,8 @@ export async function scheduleInstances(id, admin = false) {
     }
   }
   const rule = rows().find((item) => item.id === id && !item.deleted);
-  if (!rule) return { events: [], missing: ["Schedule not found"] };
+  if (!rule || (!allScenes && unscopedScene(rule)))
+    return { events: [], missing: ["Schedule not found"] };
   if (!rule.enabled) return { events: [], missing: ["Schedule is paused"] };
   const cal = await dates();
   if (rule.actions || rule.hebrewCalendar) {
@@ -365,7 +368,7 @@ export async function scheduleCounts(view, admin) {
   return Object.fromEntries(counts);
 }
 
-export async function list(admin = false) {
+export async function list(admin = false, allScenes = false) {
   const [cal, catalog] = await Promise.all([
     dates(),
     readCatalog(admin),
@@ -375,7 +378,7 @@ export async function list(admin = false) {
     cal,
     kasa,
     live: live(),
-    plans: listedPlans(catalog).map((r) => ({
+    plans: listedPlans(catalog).filter(r => allScenes || !unscopedScene(r)).map((r) => ({
       ...r,
       ...(r.actions || r.hebrewCalendar
         ? { events: [], blocks: [], missing: [] }
@@ -426,7 +429,7 @@ export function conflicts(rule, others, cal) {
     .map((o) => o.name);
 }
 export async function edit(body, user, screen, home) {
-  const all = rows().filter((r) => !r.deleted);
+  const all = rows().filter((r) => !r.deleted && (home.scheduleScenes || !unscopedScene(r)));
   const admin = user.role === "admin" && screen === "family";
   const catalog =
     live() && !(body.actions && body.engine === "home")

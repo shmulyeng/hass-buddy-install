@@ -1112,6 +1112,8 @@ export async function plans(base, home, room, selected, navigate, device, schedu
       room: r.id,
     })),
   );
+  const roomScenes = devices.filter(d => d.entity?.startsWith("scene."));
+  const sceneCatalog = (home.scheduleScenes || []).map(d => ({ ...d, label: d.name }));
   const scheduleGroups = new Map(devices.map((d) => [d.id, d.scheduleSource || d.id]));
   const groupFor = (id) => scheduleGroups.get(id) || id;
   if (device) device = groupFor(device);
@@ -1196,7 +1198,7 @@ export async function plans(base, home, room, selected, navigate, device, schedu
       addEvent,
     );
   const knownDevices = new Map(
-    [...sharedChoices, ...preferredDevices.values(), ...home.robots.map((d) => ({
+    [...sharedChoices, ...preferredDevices.values(), ...sceneCatalog, ...home.robots.map((d) => ({
       ...d, label: home.prefs[d.id]?.name || d.name,
     }))].map((d) => [groupFor(d.id), d.label || d.name]),
   );
@@ -1237,7 +1239,8 @@ export async function plans(base, home, room, selected, navigate, device, schedu
   for (const id of filterIds) {
     const d = preferredDevices.get(id) || sharedChoices.find((choice) => groupFor(choice.id) === id);
     const labelRoom = [d?.floor, d?.roomName].filter(Boolean).join(" · ") ||
-      (id.startsWith("vacuum.") ? "Whole home" : "Other devices");
+      (id.startsWith("vacuum.") ? "Whole home" :
+        id.startsWith("scene.") && !id.includes("@") ? "Home Assistant scenes" : "Other devices");
     const actualRoom = home.rooms.find((r) => r.id === d?.room);
     const roomKey = actualRoom ? "room:" + actualRoom.id : "other:" + labelRoom;
     if (!deviceRooms.has(roomKey))
@@ -1584,9 +1587,12 @@ export async function plans(base, home, room, selected, navigate, device, schedu
       const current = kind();
       const targets = selected || (selectedKind === current ? p.targets : p.id ? [] : roomTargets(current));
       if (current === "scene") {
-        const scenes = devices.filter((d) => d.entity?.startsWith("scene."));
+        const scenes = roomScenes.concat(sceneCatalog.filter(d =>
+          targets.includes(d.id) || !roomScenes.some(scene => scene.entity === d.id)));
+        const choices = scenes.map(d => [d.id, d.label]);
         action.innerHTML = `<label>Scene<select name="device" required>
-          ${options([["", "Choose a scene"], ...scenes.map((d) => [d.id, d.label])], targets[0] || "")}</select></label>`;
+          ${options([["", "Choose a scene"], ...choices], targets[0] || "")}</select></label>
+          ${choices.length ? "" : "<small>No scenes are available on this screen.</small>"}`;
       } else if (current === "climate" || current === "vacuum") {
         const candidates =
           current === "vacuum"

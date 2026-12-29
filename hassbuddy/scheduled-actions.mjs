@@ -31,9 +31,10 @@ export function verifyAction(rule, home, screen, prefs, old) {
   if (rule.kind === "scene") {
     const [id] = rule.targets;
     const entity = devices.get(id)?.entity;
-    if (rule.targets.length !== 1 || !rule.on || rule.end || !entity?.startsWith("scene.") ||
-        entity !== id.split("@")[0])
-      throw Error("Choose one scene that is visible on this screen.");
+    const shared = entity?.startsWith("scene.") && entity === id.split("@")[0];
+    const available = home.scheduleScenes?.some(scene => scene.id === id);
+    if (rule.targets.length !== 1 || !rule.on || rule.end || !(shared || available))
+      throw Error("Choose one scene available on this screen.");
     return;
   }
 

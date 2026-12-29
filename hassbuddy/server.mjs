@@ -223,6 +223,7 @@ async function home(freshMap = false) {
   );
   setup.actions = actions;
   return {
+    scheduleScenes: actions.filter(id => id.startsWith("scene.")).map(id => ({ id, name: name(id) })),
     rooms: setup.rooms.map(({ ids, photo, ...r }) => ({
       ...r,
       photo: !!photo,
@@ -255,6 +256,7 @@ async function home(freshMap = false) {
               "tesla_fleet",
             ].includes(setup.platforms.get(id));
           }
+          if (id.startsWith("binary_sensor.") && a.device_class) info.sensorClass = a.device_class;
           if (
             id.startsWith("light.") &&
             a.supported_color_modes?.some(
@@ -282,12 +284,16 @@ async function home(freshMap = false) {
           return info;
         })
         .concat(
-          actions.map((entity) => ({
-            entity,
-            id: entity + "@" + encodeURIComponent(r.id),
-            name: name(entity),
-            state: state(entity),
-          })),
+          actions.map((entity) => {
+            const icons = setup.entityIcons.get(entity);
+            return {
+              entity,
+              id: entity + "@" + encodeURIComponent(r.id),
+              name: name(entity),
+              state: state(entity),
+              icon: icons?.custom || byId.get(entity)?.attributes.icon || icons?.original || undefined,
+            };
+          }),
         ),
     })),
     robots: await Promise.all(
@@ -607,6 +613,7 @@ function serve(ingress) {
         user?.role === "family" ? familyScreen(user.name) : requested || "family";
       const screen = resolvedLayout(targetScreen);
       const guest = isGuestScreen(screen);
+      const allScenes = user?.role === "admin" && targetScreen === "family";
       const requestPath = profileRoute?.[2] || req.url;
       const roomScheduleCounts = req.method === "GET" && requestPath === "/home?counts=1";
       const path = roomScheduleCounts ? "/home" : requestPath;
@@ -625,7 +632,7 @@ function serve(ingress) {
         }
         const input = JSON.parse(body);
         if (path === "/plans" && user) {
-          if (input.op === "instances") return json(await scheduleInstances(input.id,!guest&&user.role==="admin"));
+          if (input.op === "instances") return json(await scheduleInstances(input.id,!guest&&user.role==="admin",allScenes));
           const raw = await home();
           if (input.op === "manageKasa") {
             if (guest || user.role !== "admin" || (input.operation !== "read" &&
@@ -653,12 +660,14 @@ function serve(ingress) {
             const targets = [...new Set(input.entities.filter((id) => visible.has(id)))];
             return json(await readKasaScheduleInventory(query, targets));
           }
+          const view = project(raw, screen, preferences(screen));
+          if (allScenes) view.scheduleScenes = raw.scheduleScenes;
           return json(
             await edit(
               input,
               user,
               screen,
-              project(raw, screen, preferences(screen)),
+              view,
             ),
           );
         }
@@ -782,7 +791,7 @@ function serve(ingress) {
         !user
       )
         return res.writeHead(401).end();
-      if (path === "/plans") return json({ ...await list(!guest && user?.role==="admin"), kasaAdmin: !guest && user?.role === "admin" });
+      if (path === "/plans") return json({ ...await list(!guest && user?.role==="admin",allScenes), kasaAdmin: !guest && user?.role === "admin" });
       if (path === "/admin") {
         if (user?.role !== "admin") throw Error();
         const [cfg, states] = await query("get_config", "get_states");
@@ -812,6 +821,7 @@ function serve(ingress) {
         return res.writeHead(200, { "content-type": "application/json" }).end(
           JSON.stringify({
             ...ordered(view, screen, prefs),
+            ...(allScenes ? { scheduleScenes: raw.scheduleScenes } : {}),
             ...(editor
               ? {
                   layoutHidden: layoutVisibility(screen, raw.rooms),
